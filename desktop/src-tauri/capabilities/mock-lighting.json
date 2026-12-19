@@ -1,0 +1,7 @@
+{
+  "identifier": "mock-lighting",
+  "description": "Allow only the local main window to discover and control simulated lighting.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-discover", "allow-apply-static-color"]
+}
