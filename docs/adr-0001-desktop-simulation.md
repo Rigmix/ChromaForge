@@ -20,4 +20,4 @@ The first increment persists one validated, versioned colour preference via the 
 
 ## Open verification and release work
 
-Exercise Apply and restart persistence in a real Windows WebView using only the simulator. Check keyboard navigation and rendering. Repeat release-target dependency and license review before distribution. The project license has not been selected and this candidate is not a release.
+The project owner reported a successful simulator-only Windows Apply and restart smoke test. An independently observed interactive check, including keyboard navigation and rendering, remains open. Repeat release-target dependency and license review before distribution. The project license has not been selected and this candidate is not a release.

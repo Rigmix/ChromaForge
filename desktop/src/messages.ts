@@ -10,6 +10,7 @@ export const en = {
   staticColorUnsupported: "Static colour unsupported",
   desiredColor: "Desired colour",
   chooseColor: "Choose a static colour",
+  preferenceNotRead: "The saved colour could not be loaded. The default colour is shown.",
   preferenceNotSaved: "This preference could not be saved locally.",
   apply: "Apply to simulated device",
   neverApplied: "No lighting command sent in this session.",
@@ -23,3 +24,11 @@ export const en = {
     `Simulation acknowledged. Simulated observation: RGB(${red}, ${green}, ${blue}).`,
   deviceCapability: (id: string, capability: string) => `${id}: ${capability}`,
 } as const;
+
+export type PreferenceStorageIssue = "read" | "write" | null;
+
+export function preferenceWarning(issue: PreferenceStorageIssue): string | null {
+  if (issue === "read") return en.preferenceNotRead;
+  if (issue === "write") return en.preferenceNotSaved;
+  return null;
+}

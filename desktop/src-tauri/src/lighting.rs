@@ -55,7 +55,10 @@ fn ensure_main<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), CommandError
 }
 
 #[tauri::command]
-pub fn discover<R: Runtime>(window: WebviewWindow<R>, state: LightingState<'_>) -> Result<Vec<MockDevice>, CommandError> {
+pub fn discover<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: LightingState<'_>,
+) -> Result<Vec<MockDevice>, CommandError> {
     ensure_main(&window)?;
     let mock = state.lock().map_err(|_| CommandError::Unavailable)?;
     let expected_id = DeviceId::parse(MOCK_TARGET).expect("constant valid ID");
@@ -78,16 +81,26 @@ pub fn apply_static_color<R: Runtime>(
 ) -> Result<Outcome, CommandError> {
     ensure_main(&window)?;
     let Ok(target) = DeviceId::parse(&target) else {
-        return Ok(Outcome::Rejected { reason: RejectReason::DeviceNotFound });
+        return Ok(Outcome::Rejected {
+            reason: RejectReason::DeviceNotFound,
+        });
     };
     let mut mock = state.lock().map_err(|_| CommandError::Unavailable)?;
     let Color { red, green, blue } = color;
-    let applied = apply_profile(&mut *mock, &Profile { target, desired: Rgb { red, green, blue } });
+    let applied = apply_profile(
+        &mut *mock,
+        &Profile {
+            target,
+            desired: Rgb { red, green, blue },
+        },
+    );
     Ok(match applied.acknowledgement {
         Acknowledgement::Acknowledged => Outcome::Acknowledged {
             simulated: match applied.observation {
                 Observation::Unknown => None,
-                Observation::Simulated(Rgb { red, green, blue }) => Some(Color { red, green, blue }),
+                Observation::Simulated(Rgb { red, green, blue }) => {
+                    Some(Color { red, green, blue })
+                }
             },
         },
         Acknowledgement::Unknown => Outcome::Unknown,

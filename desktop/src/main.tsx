@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isColor, readDesiredColor, saveDesiredColor } from "./preferences";
-import { en } from "./messages";
+import { en, preferenceWarning, type PreferenceStorageIssue } from "./messages";
 import "./style.css";
 
 type Color = { red: number; green: number; blue: number };
@@ -38,7 +38,10 @@ function statusText(result: Outcome): string {
 function App() {
   const [initial] = useState(readDesiredColor);
   const [desired, setDesired] = useState(initial.color);
-  const [storageUnavailable, setStorageUnavailable] = useState(initial.storageUnavailable);
+  const [storageIssue, setStorageIssue] = useState<PreferenceStorageIssue>(
+    initial.storageUnavailable ? "read" : null,
+  );
+  const storageWarning = preferenceWarning(storageIssue);
   const [devices, setDevices] = useState<Device[]>();
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,7 +60,7 @@ function App() {
   function chooseColor(color: string) {
     if (!isColor(color)) return;
     setDesired(color);
-    setStorageUnavailable(!saveDesiredColor(color));
+    setStorageIssue(saveDesiredColor(color) ? null : "write");
   }
 
   async function apply() {
@@ -98,7 +101,7 @@ function App() {
         <input id="colour" type="color" value={desired} disabled={busy}
           onChange={(event) => chooseColor(event.currentTarget.value)} />
         <p>{desired.toUpperCase()}</p>
-        {storageUnavailable && <p role="status">{en.preferenceNotSaved}</p>}
+        {storageWarning && <p role="status">{storageWarning}</p>}
         <button type="button" disabled={!device || busy} onClick={() => void apply()}>
           {en.apply}
         </button>

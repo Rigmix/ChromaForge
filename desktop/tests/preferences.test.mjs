@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isColor, readDesiredColor, saveDesiredColor } from "../src/preferences.ts";
+import { preferenceWarning } from "../src/messages.ts";
 
 const preferenceKey = "chromaforge.desired-static-color.v1";
 
@@ -60,4 +61,11 @@ test("read and write failures are handled independently", () => {
     assert.deepEqual(readDesiredColor(), { color: "#E7A44D", storageUnavailable: false });
     assert.equal(saveDesiredColor("#3689FF"), false);
   });
+});
+
+test("preference warnings identify whether loading or saving failed", () => {
+  assert.match(preferenceWarning("read"), /loaded/);
+  assert.doesNotMatch(preferenceWarning("read"), /could not be saved/);
+  assert.match(preferenceWarning("write"), /could not be saved/);
+  assert.equal(preferenceWarning(null), null);
 });
