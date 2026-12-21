@@ -25,6 +25,35 @@ Recommendation, not selection: Apache-2.0 if the owner wants permissive reuse an
 
 The counts are keyed by lockfile record, not by unique license text or distributed component. For example, the Rust totals can be reproduced by counting `[[package]]` entries with and without `source` in both locks. For npm, count the values in `packages` excluding the empty root key, then group by `license` and inspect `dev`. The icon history and content can be rechecked with `git log --follow -- desktop/src-tauri/icons/icon.ico` and `git show 01dc522d:desktop/src-tauri/icons/icon.ico | sha256sum`.
 
+## Installed Windows npm license evidence
+
+Read-only inspection of the existing Windows mock-verification worktree on
+21 December 2026 used commit
+`0b2307091c36682a4642cb31b7f1d85f5b974f134d2aec351612d19d25c14535`.
+Its tracked npm lockfile is the same Git blob as the source baseline above:
+`a9eb5a98e223f6dfae403cfc3eca8744635606521abbe5a527f2d79e9aeea604`.
+For the four non-root, non-development packages listed above, the installed
+`node_modules/.package-lock.json` matched the tracked lockfile on version,
+resolved source and integrity value. The installed package manifests and
+top-level license files provided the following evidence.
+
+| Installed package | Manifest expression | License file in package | SHA-256 |
+| --- | --- | --- | --- |
+| `@tauri-apps/api` 2.13.0 | `Apache-2.0 OR MIT` | `LICENSE-APACHE-2.0` | `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594` |
+| `@tauri-apps/api` 2.13.0 | `Apache-2.0 OR MIT` | `LICENSE-MIT` | `9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d` |
+| `react` and `react-dom` 19.3.1; `scheduler` 0.28.0 | `MIT` | `LICENSE` (byte-identical for all three) | `da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93` |
+
+This records installed files, not a fresh tarball integrity check, complete
+dependency audit or proof that these packages are included in an executable.
+No native Rust license inventory, notice selection or distribution clearance
+was established. Determine the actual packaged components and applicable
+notices before release.
+
+If the current icon's rights cannot be established, an alternative is an
+independently authored geometric SVG with a reproducibly derived ICO. Any
+replacement still needs owner approval, documented source and attribution,
+and Windows bundled-build verification. No icon changes are included here.
+
 ## External boundaries and release inventory
 
 - **OpenRGB:** The [upstream project](https://openrgb.org/) documents an SDK. Using a protocol with a separately installed application is a different distribution decision from copying SDK implementation or fixtures, linking an upstream library, or bundling binaries. This is not a compatibility determination. Before adding any OpenRGB code or artifacts, review the exact upstream file, version, license and method of distribution.
