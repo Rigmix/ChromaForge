@@ -4,7 +4,7 @@ Status: evidence only for [issue #6](https://github.com/Rigmix/ChromaForge/issue
 
 ## Project owner decision
 
-The source baseline is `01dc522d0631abb909c1b703b1a31cefc8df284d9fe29019d473e7a4fcc42a4a`. It has no root `LICENSE` or `NOTICE`. A public GitHub repository does not by itself grant a general open-source redistribution license; see [GitHub's licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
+The historical inventory source baseline `01dc522d0631abb909c1b703b1a31cefc8df284d9fe29019d473e7a4fcc42a4a` had neither a root `LICENSE` nor a root `NOTICE`. Main `c6230104d4b67c6dc0dd1ff53c140b49a5c2ac8ad3c4ca46b5cc74a1f3a2e772` incorporated the owner's Apache-2.0 selection for original project source and documentation via [PR #28](https://github.com/Rigmix/ChromaForge/pull/28). That pinned main has a root `LICENSE` but no root `NOTICE`; this inventory does not generate a notice file. See the [license scope](third-party-notices-policy.md) for exclusions. A public GitHub repository does not by itself grant a general open-source redistribution license; see [GitHub's licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
 
 | Option for original project material | Main trade-off |
 | --- | --- |
@@ -12,7 +12,7 @@ The source baseline is `01dc522d0631abb909c1b703b1a31cefc8df284d9fe29019d473e7a4
 | [MIT](https://opensource.org/license/mit) | Short permissive terms. Retain the copyright and permission notice in copies or substantial portions. The text has no express patent grant. |
 | [GPLv3](https://opensource.org/license/gpl-3.0) | Copyleft for redistribution of covered works, with applicable corresponding-source obligations. Choose only if reciprocity is a project goal and the intended distribution can meet those obligations. Decide separately whether to offer later versions. |
 
-Recommendation, not selection: Apache-2.0 if the owner wants permissive reuse and an express patent grant for ChromaForge's original work; MIT if simpler notice terms are the priority. Confirm that the owner can license previously contributed material. The project license would not relicense third-party work or decide by itself whether a particular combination may be distributed.
+Historical recommendation before selection: Apache-2.0 if the owner wants permissive reuse and an express patent grant for ChromaForge's original work; MIT if simpler notice terms are the priority. Confirm that the owner can license previously contributed material. The project license would not relicense third-party work or decide by itself whether a particular combination may be distributed.
 
 ## What the repository currently identifies
 
@@ -76,6 +76,32 @@ target-specific transitive graph, actual Windows artifact contents,
 attribution policy as applied to that artifact, and icon provenance remain
 unverified.
 
+## Cached transitive native crate samples
+
+The desktop lock blob `e38a1067074430db1cc24d6fc9d6c7342b285075ce913bc270e82432c5a7a7d4`
+is identical on #26 head `11317f7c` and main `c6230104`. In the one Fedora
+crates.io cache inspected, 86 of 363 locked registry records had an exact archive
+whose SHA-256 matched the lock; 277 exact archives were absent and none of the
+present archives mismatched. This cache's availability is distinct from the
+earlier direct-crate evidence above. The sample below records selected
+lockfile paths starting from the manifest's normal `tauri` dependency, plus
+archived manifest declarations and top-level license-file hashes. It is not a
+target- or feature-resolved graph or a packaged Windows inventory.
+
+| Crate | Lockfile path from Tauri | Archived license expression | Archive SHA-256 | Top-level license files (SHA-256) |
+| --- | --- | --- | --- | --- |
+| `dpi` `0.1.2` | tauri → tauri-runtime → dpi | `Apache-2.0 AND MIT` | `d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76` | `LICENSE`: `6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a`; `LICENSE-LIBM-MIT`: `9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997` |
+| `dunce` `1.0.5` | tauri → dunce | `CC0-1.0 OR MIT-0 OR Apache-2.0` | `92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813` | `LICENSE`: `a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499` |
+| `percent-encoding` `2.3.2` | tauri → percent-encoding | `MIT OR Apache-2.0` | `9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220` | `LICENSE-APACHE`: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`; `LICENSE-MIT`: `b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5` |
+| `raw-window-handle` `0.6.2` | tauri → raw-window-handle | `MIT OR Apache-2.0 OR Zlib` | `20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539` | `LICENSE-APACHE.md`: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`; `LICENSE-MIT.md`: `9c5a80639a57c1c945570e7ebbca0706305849ce3c098021325cca9db2f7acc4`; `LICENSE-ZLIB.md`: `ae895c8576e682f310fb70d93d9f99b1dd82872094c54a8f6cdfe2ca5c2d6ecb` |
+| `zmij` `1.0.23` | tauri → serde_json → zmij | `MIT` | `29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b` | `LICENSE-MIT`: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3` |
+
+Uninspected here because their exact archives were absent: `tauri-runtime`
+2.13.1, `tauri-runtime-wry` 2.14.0, `wry` 0.58.2, `webview2-com` 0.39.1,
+`windows` 0.62.2, and the sample path intermediary `serde_json` 1.0.157.
+No download or build ran. No inference is made about artifact inclusion,
+nested notices, license selection or redistribution clearance.
+
 ## External boundaries and release inventory
 
 - **OpenRGB:** The [upstream project](https://openrgb.org/) documents an SDK. Using a protocol with a separately installed application is a different distribution decision from copying SDK implementation or fixtures, linking an upstream library, or bundling binaries. This is not a compatibility determination. Before adding any OpenRGB code or artifacts, review the exact upstream file, version, license and method of distribution.
@@ -84,4 +110,4 @@ unverified.
 
 Before a release, match the exact target and artifact (including embedded frontend and separately shipped files) to a versioned inventory. For each included component or asset, record origin, version or hash, authoritative terms, notice files or other applicable obligations, distribution method and review result. Preserve upstream copyright and license texts as required; document any source offers or other conditions where applicable. Keep build/test-only entries identified separately rather than silently dropping them from review. Keep unresolved rights visible and do not distribute affected artifacts until they are resolved.
 
-The owner selected Apache-2.0 for original project material on 21 December 2026. The separate [draft adoption PR #28](https://github.com/Rigmix/ChromaForge/pull/28) records that selection and proposes the notices policy; neither is adopted on the pinned main baseline by this inventory. Authority for prior contributions, applicable third-party obligations, and the icon's rights remain separate checks. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).
+The Apache-2.0 adoption for original project source and documentation does not cover the current icon or grant additional rights over dependencies, vendor runtimes or other third-party material. This inventory does not select dependency license options or approve redistribution. Authority for prior contributions, applicable third-party obligations, and the icon's rights remain separate checks. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).

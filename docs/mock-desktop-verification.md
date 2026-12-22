@@ -18,4 +18,4 @@ These automated checks validate mock command handling and preference logic, not 
 
 On 20 December 2026, the project owner reported that the supplied manual smoke test worked as expected on the bundled Windows build for commit 42610f09ffd263d206b7c4a2bd946d77b6f8a0d5207b7c4d26d8d29bed2d4d1c (executable SHA-256 D5C2A55691A5F287F90C84E9135CC327EDE1FDE16E4E5F8A42BCA60B2EF14D4F). The supplied steps covered simulated discovery and Apply, retaining the desired colour across a restart in the same disposable WebView profile, and resetting the previous command status. These outcomes were reported by the owner, not independently witnessed or captured as per-step evidence.
 
-No real hardware has been validated. A complete dependency advisory and license audit remains open; no project license has been selected.
+No real hardware has been validated. A complete dependency advisory and license audit remains open. See the [current licensing scope](../README.md#license); the tested artifact is not cleared for distribution.
