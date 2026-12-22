@@ -45,14 +45,36 @@ top-level license files provided the following evidence.
 
 This records installed files, not a fresh tarball integrity check, complete
 dependency audit or proof that these packages are included in an executable.
-No native Rust license inventory, notice selection or distribution clearance
-was established. Determine the actual packaged components and applicable
-notices before release.
+That npm check did not establish native Rust coverage, notice selection or
+distribution clearance. Determine the actual packaged components and
+applicable notices before release.
 
 If the current icon's rights cannot be established, an alternative is an
 independently authored geometric SVG with a reproducibly derived ICO. Any
 replacement still needs owner approval, documented source and attribution,
 and Windows bundled-build verification. No icon changes are included here.
+
+## Cached direct native crate evidence
+
+On 22 December 2026, a read-only check compared the three direct registry
+dependencies declared by the desktop Rust manifest with the crate versions
+and checksums in the pinned desktop Cargo lockfile. Each locally cached
+`.crate` archive matched that lockfile SHA-256. The archived `Cargo.toml` and
+the two license files below matched the already-extracted cache bytes. No
+dependency was downloaded, updated or built.
+
+| Crate | Manifest role and license expression | Cached archive SHA-256 | License files (SHA-256) |
+| --- | --- | --- | --- |
+| `tauri` `2.13.1` | Direct dependency; `Apache-2.0 OR MIT` | `f32140a0823ba467697848cbe41f0b5dd1f90daf82bcef4ac35f37c59ad220cf` | `LICENSE-APACHE-2.0`: `0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594`; `LICENSE-MIT`: `9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d` |
+| `tauri-build` `2.8.1` | Direct build dependency; `Apache-2.0 OR MIT` | `a797d51e2e7e59c3679aa4b32019ce5c6c21769eaf05846364d41024c76ab9c1` | Same two file names and byte hashes as `tauri` above |
+| `serde` `1.0.230` | Direct dependency; `MIT OR Apache-2.0` | `8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9` | `LICENSE-APACHE`: `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`; `LICENSE-MIT`: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3` |
+
+This is direct source-package evidence only. Manifest roles and lockfile
+entries do not prove inclusion in a release artifact or exclude obligations
+on generated code. No license option was selected for these packages. The
+target-specific transitive graph, actual Windows artifact contents,
+attribution policy as applied to that artifact, and icon provenance remain
+unverified.
 
 ## External boundaries and release inventory
 
@@ -62,4 +84,4 @@ and Windows bundled-build verification. No icon changes are included here.
 
 Before a release, match the exact target and artifact (including embedded frontend and separately shipped files) to a versioned inventory. For each included component or asset, record origin, version or hash, authoritative terms, notice files or other applicable obligations, distribution method and review result. Preserve upstream copyright and license texts as required; document any source offers or other conditions where applicable. Keep build/test-only entries identified separately rather than silently dropping them from review. Keep unresolved rights visible and do not distribute affected artifacts until they are resolved.
 
-The owner still needs to choose the project license and approve the notices policy. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).
+The owner selected Apache-2.0 for original project material on 21 December 2026. The separate [draft adoption PR #28](https://github.com/Rigmix/ChromaForge/pull/28) records that selection and proposes the notices policy; neither is adopted on the pinned main baseline by this inventory. Authority for prior contributions, applicable third-party obligations, and the icon's rights remain separate checks. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).
