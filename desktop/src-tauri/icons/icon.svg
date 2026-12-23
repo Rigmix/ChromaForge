@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>ChromaForge three-stripe anvil mark</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#141826"/>
+  <path d="M12 17h40l-6 7H12z" fill="#6ce2dc"/>
+  <path d="M16 28h26l-6 7H16z" fill="#bba7ff"/>
+  <path d="M22 39h14v5h8v6H19v-6h3z" fill="#ffc16b"/>
+</svg>

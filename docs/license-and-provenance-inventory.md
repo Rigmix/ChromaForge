@@ -21,9 +21,9 @@ Historical recommendation before selection: Apache-2.0 if the owner wants permis
 | [Rust core lock](../Cargo.lock) | One local package, `chromaforge-core` `0.1.0`; no registry packages. | Rights over contributions to the core. |
 | [Desktop Rust lock](../desktop/src-tauri/Cargo.lock) | 365 package records: two local packages and 363 crates.io records. No record has a `license` field. [The manifest](../desktop/src-tauri/Cargo.toml) identifies Tauri, Serde and the Tauri build dependency; the lock also covers other targets. | The actual Windows dependency set, a verified license inventory, notice text, or whether any component ships with the binary. |
 | [Frontend npm lock](../desktop/package-lock.json) | 84 non-root package records: 68 `MIT`, 13 `Apache-2.0 OR MIT`, and one each `Apache-2.0`, `BSD-3-Clause` and `ISC`. Four records lack the `dev` flag: `@tauri-apps/api` `2.13.0`, React and React DOM `19.3.1`, and `scheduler` `0.28.0`. | The exact code retained by bundling, the authoritative license and notice files, and which options apply to the release. A non-`dev` record is not proof of inclusion. |
-| [Windows icon](../desktop/src-tauri/icons/icon.ico) | The [Tauri config](../desktop/src-tauri/tauri.conf.json) names this sole tracked binary asset and sets bundling inactive. The icon was added in [commit `42610f09`](https://github.com/Rigmix/ChromaForge/commit/42610f09ffd263d206b7c4a2bd946d77b6f8a0d5207b7c4d26d8d29bed2d4d1c). It is 4,286 bytes; SHA-256 `004f15faecd894be25a26b46f3e4f0e20522012fd6bf7097db4fec13f6ac5d96`. The [checked Tauri starter icon](https://github.com/tauri-apps/create-tauri-app/blob/5f10a6ea4e50fd0a6838abcbcada682313cdd714/templates/_base_/src-tauri/icons/icon.ico) is 37,710 bytes, so it is not the same file. | No source or permission is recorded in the checked ChromaForge history or documentation. The upstream comparison rules out only that pinned file, not all historical templates. Confirm the icon's source and rights or separately approve a replacement with documented provenance before release. |
+| Historical Windows placeholder | The [Tauri config](../desktop/src-tauri/tauri.conf.json) names this sole tracked binary asset and sets bundling inactive. The icon was added in [commit `42610f09`](https://github.com/Rigmix/ChromaForge/commit/42610f09ffd263d206b7c4a2bd946d77b6f8a0d5207b7c4d26d8d29bed2d4d1c). It is 4,286 bytes; SHA-256 `004f15faecd894be25a26b46f3e4f0e20522012fd6bf7097db4fec13f6ac5d96`. The [checked Tauri starter icon](https://github.com/tauri-apps/create-tauri-app/blob/5f10a6ea4e50fd0a6838abcbcada682313cdd714/templates/_base_/src-tauri/icons/icon.ico) is 37,710 bytes, so it is not the same file. | No source or permission is recorded in the checked ChromaForge history or documentation. The upstream comparison rules out only that pinned file, not all historical templates. Confirm the icon's source and rights or separately approve a replacement with documented provenance before release. |
 
-The counts are keyed by lockfile record, not by unique license text or distributed component. For example, the Rust totals can be reproduced by counting `[[package]]` entries with and without `source` in both locks. For npm, count the values in `packages` excluding the empty root key, then group by `license` and inspect `dev`. The icon history and content can be rechecked with `git log --follow -- desktop/src-tauri/icons/icon.ico` and `git show 01dc522d:desktop/src-tauri/icons/icon.ico | sha256sum`.
+The counts are keyed by lockfile record, not by unique license text or distributed component. For example, the Rust totals can be reproduced by counting `[[package]]` entries with and without `source` in both locks. For npm, count the values in `packages` excluding the empty root key, then group by `license` and inspect `dev`. The historical icon and its content can be rechecked with `git log --follow -- desktop/src-tauri/icons/icon.ico` and `git show 01dc522d:desktop/src-tauri/icons/icon.ico | sha256sum`.
 
 ## Installed Windows npm license evidence
 
@@ -49,10 +49,50 @@ That npm check did not establish native Rust coverage, notice selection or
 distribution clearance. Determine the actual packaged components and
 applicable notices before release.
 
-If the current icon's rights cannot be established, an alternative is an
-independently authored geometric SVG with a reproducibly derived ICO. Any
-replacement still needs owner approval, documented source and attribution,
-and Windows bundled-build verification. No icon changes are included here.
+## Original Windows icon replacement
+
+On 22 December 2026 the project owner approved this exact original
+ChromaForge drawing and its Windows ICO derivative under Apache-2.0.
+The [SVG source](../desktop/src-tauri/icons/icon.svg) was drawn for
+ChromaForge; it uses one rounded rectangle and three paths and does not
+contain fonts, images, scripts, external references or borrowed artwork.
+The [ICO](../desktop/src-tauri/icons/icon.ico) is derived solely from that
+SVG. This records project origin and the owner's decision, not a claim that
+the owner personally drew the artwork. Use the root [LICENSE](../LICENSE)
+for these two files; no trademark permission or rights over other assets
+are granted by this record.
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `icon.svg` | 362 | `3dd644cec02da3c152042ac41c11c677cde80aa4fc368be96ba1c6b20a145f35` |
+| `icon.ico` | 304,886 | `17685c7c11aea4da07aaef29c3b59d60a62886dc54c00cf127cf49cb987b11f7` |
+
+The Windows ICO contains six 32-bit frames, ordered 32, 16, 24, 48, 64
+and 256 pixels. The 32-pixel frame comes first per the [Tauri manual icon
+requirements](https://v2.tauri.app/develop/icons/#creating-icons-manually).
+The original rasterization used ImageMagick 7.1.2-35 Q16-HDRI, from the icon
+source copied into an isolated scratch directory:
+
+```sh
+magick -limit thread 1 -limit memory 32MiB -limit map 0 -limit disk 0 \
+  -background none -density 384 RSVG:icon.svg -strip png32:render.png
+magick -limit thread 1 -limit memory 32MiB -limit map 0 -limit disk 0 \
+  render.png -strip -define icon:auto-resize=32,16,24,48,64,256 candidate.ico
+```
+
+Compare the generated ICO and its directory order against the pinned values
+before replacing the tracked derivative; renderer versions may yield
+different bytes. The approved preview is the 256-pixel raster
+(SHA-256 `066cb7c3351c8498f7724efede7cc517f4a995021e180d94ffeda751e4f92c6e`).
+The Tauri icon path and disabled bundling are unchanged. Static SVG and ICO
+checks do not validate the Windows executable: run the [local Windows
+gate](windows-local-validation.md) on the exact candidate (including the
+non-mock embedded-asset build), inspect the executable's icon resource
+against the approved ICO, and repeat the isolated simulated-device smoke
+test. Those Windows checks have not run for this replacement. The
+historical placeholder remains unresolved and is not authorized by this
+decision; verify a rebuilt artifact, not a previously built executable,
+before any separate distribution review.
 
 ## Cached direct native crate evidence
 
@@ -73,8 +113,8 @@ This is direct source-package evidence only. Manifest roles and lockfile
 entries do not prove inclusion in a release artifact or exclude obligations
 on generated code. No license option was selected for these packages. The
 target-specific transitive graph, actual Windows artifact contents,
-attribution policy as applied to that artifact, and icon provenance remain
-unverified.
+attribution policy as applied to that artifact, and the historical
+placeholder provenance remain unverified.
 
 ## Cached transitive native crate samples
 
@@ -110,4 +150,4 @@ nested notices, license selection or redistribution clearance.
 
 Before a release, match the exact target and artifact (including embedded frontend and separately shipped files) to a versioned inventory. For each included component or asset, record origin, version or hash, authoritative terms, notice files or other applicable obligations, distribution method and review result. Preserve upstream copyright and license texts as required; document any source offers or other conditions where applicable. Keep build/test-only entries identified separately rather than silently dropping them from review. Keep unresolved rights visible and do not distribute affected artifacts until they are resolved.
 
-The Apache-2.0 adoption for original project source and documentation does not cover the current icon or grant additional rights over dependencies, vendor runtimes or other third-party material. This inventory does not select dependency license options or approve redistribution. Authority for prior contributions, applicable third-party obligations, and the icon's rights remain separate checks. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).
+The Apache-2.0 selection for original project source and documentation and the separate selection for the two replacement icon files do not grant rights over the historical placeholder, dependencies, vendor runtimes or other third-party material. This inventory does not select dependency license options or approve redistribution. Authority for prior contributions and applicable third-party obligations remain separate checks. Windows release-target verification, validation automation and packaging are outside this source-only review; see [#4](https://github.com/Rigmix/ChromaForge/issues/4) and [#22](https://github.com/Rigmix/ChromaForge/issues/22).
