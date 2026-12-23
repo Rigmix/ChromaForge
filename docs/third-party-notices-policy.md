@@ -3,8 +3,13 @@
 The project owner selected Apache-2.0 on 21 December 2026 for ChromaForge's
 original source and documentation. The repository's [LICENSE](../LICENSE)
 reproduces the [Apache Software Foundation's official text](https://www.apache.org/licenses/LICENSE-2.0.txt).
-The license does not relicense dependencies, third-party material, proprietary
-integrations, trademarks or assets. Preserve existing authorship and notices.
+On 22 December 2026 the project owner separately selected Apache-2.0
+for only the original [SVG icon](../desktop/src-tauri/icons/icon.svg) and its
+[ICO derivative](../desktop/src-tauri/icons/icon.ico), as recorded in the
+[provenance inventory](license-and-provenance-inventory.md#original-windows-icon-replacement).
+These selections do not relicense other assets, dependencies, third-party
+material or proprietary integrations, or grant trademark rights. Preserve
+existing authorship and notices.
 
 Before distributing any artifact:
 
@@ -19,9 +24,9 @@ Before distributing any artifact:
    dual-licensed material, source offer or other distribution obligations.
    Do not copy all lockfile license strings into an unverified notice file.
 3. Do not distribute an artifact with unresolved provenance or unfulfilled
-   obligations. The existing [placeholder Windows icon](../desktop/src-tauri/icons/icon.ico)
-   is not cleared for redistribution; confirm its rights or replace it
-   separately and verify a rebuilt artifact before distribution.
+   obligations. The historical Windows placeholder is not cleared for
+   redistribution. Verify a rebuilt Windows artifact contains the approved
+   replacement icon, not the historical placeholder, before distribution.
 4. Distinguish interoperability with a separately installed application using
    a documented protocol from copying code, linking a library, or distributing
    a runtime, vendor binary or proprietary asset. Check the actual upstream
