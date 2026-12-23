@@ -89,7 +89,13 @@ checks do not validate the Windows executable: run the [local Windows
 gate](windows-local-validation.md) on the exact candidate (including the
 non-mock embedded-asset build), inspect the executable's icon resource
 against the approved ICO, and repeat the isolated simulated-device smoke
-test. Those Windows checks have not run for this replacement. The
+test. The earlier exact candidate `848ae88cb6cb2998984ff210749dbd484da9c679aef398a2900442e327de97c9`
+passed the Windows stock gate, read-only PE inspection and independently
+observed simulated Apply/restart with executable SHA-256
+`6e03a968dfa3e514349dd39eae819c5172dc56fea7b16e8ff968435077ff0b5e`
+(see the [historical evidence](mock-desktop-verification.md)). The reconciled
+candidate requires its own exact validation; the earlier result does not
+establish that the reconciled executable has passed. The
 historical placeholder remains unresolved and is not authorized by this
 decision; verify a rebuilt artifact, not a previously built executable,
 before any separate distribution review.
