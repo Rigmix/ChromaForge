@@ -2,6 +2,9 @@
 
 //! Initial mock-only lighting use case. No hardware or operating-system I/O.
 
+pub mod discovery;
+pub mod openrgb;
+
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,6 +155,26 @@ impl LightingAdapter for MockLighting {
         AdapterOutcome::Acknowledged {
             observation: self.observe(target),
         }
+    }
+}
+
+impl discovery::DiscoveryPort for MockLighting {
+    fn adapter_id(&self) -> discovery::AdapterId {
+        discovery::AdapterId::parse("mock").expect("constant valid adapter namespace")
+    }
+
+    fn discover(&mut self) -> Result<Vec<discovery::DeviceReport>, discovery::DiscoveryFailure> {
+        Ok(MockLighting::discover(self)
+            .map(|device| discovery::DeviceReport {
+                local_id: device.id,
+                capabilities: discovery::DeviceCapabilities::without_zones(
+                    match device.capability {
+                        Capability::StaticColor => discovery::StaticColor::Supported,
+                        Capability::Unsupported => discovery::StaticColor::Unsupported,
+                    },
+                ),
+            })
+            .collect())
     }
 }
 
