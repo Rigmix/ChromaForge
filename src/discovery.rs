@@ -224,18 +224,15 @@ impl DeviceCatalog {
             .filter(|id| !self.devices.contains_key(*id))
             .count();
         let excess = (self.devices.len() + added).saturating_sub(MAX_TRACKED_DEVICES);
-        // Prefer omissions proven by this complete snapshot. Only then reclaim an
-        // existing disconnected tombstone backed by another adapter's complete poll.
-        // Losing a transport alone does not establish that its devices are absent.
+        // Prefer omissions proven by this complete snapshot. Then reuse only absence
+        // confirmed by another adapter's complete snapshot. Transport transitions
+        // change presentation, not that proof; only a later reported presence clears it.
         let local_absences = self
             .devices
             .keys()
             .filter(|id| id.adapter() == adapter && !incoming.contains_key(*id));
         let other_tombstones = self.devices.iter().filter_map(|(id, entry)| {
-            (id.adapter() != adapter
-                && entry.confirmed_absent
-                && entry.state == ConnectionState::Disconnected)
-                .then_some(id)
+            (id.adapter() != adapter && entry.confirmed_absent).then_some(id)
         });
         let reclaimed: Vec<_> = local_absences
             .chain(other_tombstones)

@@ -319,3 +319,60 @@ fn capacity_reuses_only_confirmed_other_adapter_tombstones() {
             .reports_static_color_now()
     );
 }
+
+#[test]
+fn known_absence_is_reclaimable_through_reconnect_and_failed_poll() {
+    let mut catalog = full_catalog();
+    let mut beta = Fixture {
+        adapter: adapter("beta"),
+        next: Ok(vec![]),
+    };
+    catalog.refresh(&mut beta).unwrap();
+    catalog.mark_reconnecting(&beta.adapter);
+    assert_eq!(
+        catalog.get(&qualified("beta", "old-000")).unwrap().state(),
+        ConnectionState::Reconnecting
+    );
+
+    let mut newcomer = Fixture {
+        adapter: adapter("extras"),
+        next: Ok(vec![report("entry-a", StaticColor::Unknown)]),
+    };
+    catalog.refresh(&mut newcomer).unwrap();
+    assert!(catalog.get(&qualified("beta", "old-000")).is_none());
+    assert_eq!(catalog.devices().count(), 1024);
+
+    beta.next = Err(DiscoveryFailure::Unavailable);
+    assert_eq!(
+        catalog.refresh(&mut beta),
+        Err(DiscoveryFailure::Unavailable)
+    );
+    assert_eq!(
+        catalog.get(&qualified("beta", "old-001")).unwrap().state(),
+        ConnectionState::Unconfirmed
+    );
+    newcomer.next = Ok(vec![
+        report("entry-a", StaticColor::Unknown),
+        report("entry-b", StaticColor::Unknown),
+    ]);
+    catalog.refresh(&mut newcomer).unwrap();
+
+    assert!(catalog.get(&qualified("beta", "old-001")).is_none());
+    assert_eq!(
+        catalog.get(&qualified("beta", "old-002")).unwrap().state(),
+        ConnectionState::Unconfirmed
+    );
+    assert!(
+        !catalog
+            .get(&qualified("extras", "entry-b"))
+            .unwrap()
+            .reports_static_color_now()
+    );
+    assert!(
+        catalog
+            .get(&qualified("gamma", "old-000"))
+            .unwrap()
+            .reports_static_color_now()
+    );
+    assert_eq!(catalog.devices().count(), 1024);
+}
