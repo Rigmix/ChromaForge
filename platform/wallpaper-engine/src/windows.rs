@@ -1,6 +1,8 @@
+mod account;
+
 use chromaforge_core::wallpaper::{
     ApprovedExecutable, Availability, COMMAND_TIMEOUT, Dispatch, DispatchRejection,
-    WallpaperCommand, WallpaperEngineHost,
+    LocalVideoSelection, WallpaperCommand, WallpaperEngineHost,
 };
 use std::{
     fs::{self, File, OpenOptions},
@@ -35,6 +37,7 @@ use windows_sys::Win32::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const VIDEO_APPROVAL_WINDOW: Duration = Duration::from_secs(30);
 const PATH_BUFFER: usize = 260;
 
 /// Identity from a guarded, ordinary local file handle. Not publisher verification.
@@ -220,16 +223,55 @@ pub struct WindowsSession {
     process: OwnedHandle,
     executable: ApprovedExecutable,
     identity: FileIdentity,
+    approved_video: Option<VideoApproval>,
+}
+
+/// A single in-memory one-shot approval. Retaining the selected file handle
+/// prevents write/delete sharing while the approval is live. Ancestor locks
+/// are reacquired for the final exact-path identity check, not held while idle.
+struct VideoApproval {
+    proof: MediaProof,
+    _file: File,
+}
+
+struct MediaProof {
+    selection: LocalVideoSelection,
+    identity: FileIdentity,
+    expires: Instant,
+}
+
+impl MediaProof {
+    fn selection_matches(&self, selection: &LocalVideoSelection, now: Instant) -> bool {
+        &self.selection == selection && now < self.expires
+    }
+
+    fn identity_matches(&self, current: FileIdentity, now: Instant) -> bool {
+        current == self.identity && current.size > 0 && now < self.expires
+    }
 }
 
 impl WindowsSession {
-    fn process_availability(&self) -> Availability {
-        match liveness(&self.process) {
-            Availability::Available if !image_matches(&self.process, self.executable.as_path()) => {
-                Availability::IdentityUnverified
-            }
-            result => result,
+    fn discard_expired_approval(&mut self) {
+        if self
+            .approved_video
+            .as_ref()
+            .is_some_and(|prior| Instant::now() >= prior.proof.expires)
+        {
+            self.approved_video = None;
         }
+    }
+
+    fn process_availability(&self) -> Availability {
+        let state = liveness(&self.process);
+        if state != Availability::Available {
+            return state;
+        }
+        if !image_matches(&self.process, self.executable.as_path())
+            || !account::same_non_elevated_account(&self.process)
+        {
+            return Availability::IdentityUnverified;
+        }
+        liveness(&self.process)
     }
 
     fn executable_guard(&self) -> Option<GuardedPath> {
@@ -305,7 +347,10 @@ impl WallpaperEngineHost for WindowsWallpaperHost {
         if state != Availability::Available {
             return Err(state);
         }
-        if !same_session(pid) || !image_matches(&process, executable.as_path()) {
+        if !same_session(pid)
+            || !account::same_non_elevated_account(&process)
+            || !image_matches(&process, executable.as_path())
+        {
             return Err(Availability::IdentityUnverified);
         }
         let guard = guarded_file(executable.as_path()).ok_or(Availability::IdentityUnverified)?;
@@ -317,22 +362,75 @@ impl WallpaperEngineHost for WindowsWallpaperHost {
             process,
             executable: executable.clone(),
             identity: guard.identity,
+            approved_video: None,
         })
     }
 
-    fn availability(&mut self, session: &Self::Session) -> Availability {
+    fn availability(&mut self, session: &mut Self::Session) -> Availability {
+        session.discard_expired_approval();
         let state = session.process_availability();
         if state != Availability::Available {
+            session.approved_video = None;
             return state;
         }
         if session.executable_guard().is_none() {
+            session.approved_video = None;
             return Availability::IdentityUnverified;
         }
-        liveness(&session.process)
+        let state = liveness(&session.process);
+        if state != Availability::Available {
+            session.approved_video = None;
+        }
+        state
+    }
+
+    fn approve_video(
+        &mut self,
+        session: &mut Self::Session,
+        selection: &LocalVideoSelection,
+    ) -> Result<(), DispatchRejection> {
+        self.revoke_video(session);
+        let state = self.availability(session);
+        if state != Availability::Available {
+            return Err(unavailable_reason(state));
+        }
+        let guard = guarded_file(selection.as_path())
+            .filter(|guard| guard.identity.size > 0)
+            .ok_or(DispatchRejection::LocalFileUnverified)?;
+        let state = session.process_availability();
+        if state != Availability::Available {
+            return Err(unavailable_reason(state));
+        }
+        // Move only the verified selected file handle into the approval; release
+        // the transient parent handles now. A later path replacement fails the
+        // identity comparison when the hierarchy is guarded again at dispatch.
+        session.approved_video = Some(VideoApproval {
+            proof: MediaProof {
+                selection: selection.clone(),
+                identity: guard.identity,
+                expires: Instant::now() + VIDEO_APPROVAL_WINDOW,
+            },
+            _file: guard._file,
+        });
+        Ok(())
+    }
+
+    fn revoke_video(&mut self, session: &mut Self::Session) {
+        session.approved_video = None;
     }
 
     fn invoke(&mut self, session: &mut Self::Session, command: &WallpaperCommand) -> Dispatch {
         use DispatchRejection as Reject;
+        session.discard_expired_approval();
+        // Consume an approval on the first attempt, even if a later check fails.
+        // The retained original file remains open through the guarded request.
+        let approval = match command {
+            WallpaperCommand::OpenVideo { video, .. } => match session.approved_video.take() {
+                Some(prior) if prior.proof.selection_matches(video, Instant::now()) => Some(prior),
+                _ => return Dispatch::NotDispatched(Reject::LocalFileUnverified),
+            },
+            _ => None,
+        };
         if self.pending_exists() {
             return Dispatch::NotDispatched(Reject::PreviousCommandPending);
         }
@@ -343,9 +441,11 @@ impl WallpaperEngineHost for WindowsWallpaperHost {
         let Some(_executable) = session.executable_guard() else {
             return Dispatch::NotDispatched(Reject::IdentityUnverified);
         };
-        let _video = match command {
-            WallpaperCommand::OpenVideo { video, .. } => match guarded_file(video.as_path()) {
-                Some(guard) if guard.identity.size > 0 => Some(guard),
+        let _video = match &approval {
+            Some(prior) => match guarded_file(prior.proof.selection.as_path()) {
+                Some(guard) if prior.proof.identity_matches(guard.identity, Instant::now()) => {
+                    Some(guard)
+                }
                 _ => return Dispatch::NotDispatched(Reject::LocalFileUnverified),
             },
             _ => None,
@@ -364,9 +464,15 @@ impl WallpaperEngineHost for WindowsWallpaperHost {
         // Final nonblocking guard directly before the invocation. The documented
         // vendor CLI is not a PID-addressable transactional protocol; the existing
         // process may still exit between this check and CreateProcess.
-        let state = liveness(&session.process);
+        let state = session.process_availability();
         if state != Availability::Available {
             return unavailable(state);
+        }
+        if approval
+            .as_ref()
+            .is_some_and(|prior| Instant::now() >= prior.proof.expires)
+        {
+            return Dispatch::NotDispatched(Reject::LocalFileUnverified);
         }
         let deadline = Instant::now() + COMMAND_TIMEOUT;
         match launcher.spawn() {
@@ -379,9 +485,66 @@ impl WallpaperEngineHost for WindowsWallpaperHost {
 }
 
 fn unavailable(state: Availability) -> Dispatch {
-    Dispatch::NotDispatched(match state {
+    Dispatch::NotDispatched(unavailable_reason(state))
+}
+
+fn unavailable_reason(state: Availability) -> DispatchRejection {
+    match state {
         Availability::Disabled => DispatchRejection::Disabled,
         Availability::NotRunning => DispatchRejection::NotRunning,
         _ => DispatchRejection::IdentityUnverified,
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_proof_requires_identical_path_file_instance_metadata_and_freshness() {
+        let selection =
+            LocalVideoSelection::from_local_user_selection(r"C:\synthetic.mp4").unwrap();
+        let identity = FileIdentity {
+            volume: 1,
+            index: [2; 16],
+            size: 12,
+            last_write: 3,
+        };
+        let now = Instant::now();
+        let proof = MediaProof {
+            selection: selection.clone(),
+            identity,
+            expires: now + VIDEO_APPROVAL_WINDOW,
+        };
+        assert!(proof.selection_matches(&selection, now));
+        assert!(proof.identity_matches(identity, now));
+        let different = LocalVideoSelection::from_local_user_selection(r"C:\other.mp4").unwrap();
+        assert!(!proof.selection_matches(&different, now));
+        for changed in [
+            FileIdentity {
+                volume: 9,
+                ..identity
+            },
+            FileIdentity {
+                index: [9; 16],
+                ..identity
+            },
+            FileIdentity {
+                size: 13,
+                ..identity
+            },
+            FileIdentity {
+                size: 0,
+                ..identity
+            },
+            FileIdentity {
+                last_write: 4,
+                ..identity
+            },
+        ] {
+            assert!(!proof.identity_matches(changed, now));
+        }
+        assert!(!proof.selection_matches(&selection, proof.expires));
+        assert!(!proof.identity_matches(identity, proof.expires));
+    }
 }

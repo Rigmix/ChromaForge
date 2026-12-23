@@ -81,10 +81,11 @@ impl ApprovedExecutable {
 }
 
 #[derive(Clone, Eq, PartialEq)]
-pub struct ApprovedVideo(String);
+pub struct LocalVideoSelection(String);
 
-impl ApprovedVideo {
-    /// Call only for a local file individually approved by the user.
+impl LocalVideoSelection {
+    /// Validate the shape of an explicitly selected local file path. This is
+    /// not yet file approval: the host must bind the actual file separately.
     /// No URLs, workshop projects, HTML, playlists or scripts are accepted.
     pub fn from_local_user_selection(path: &str) -> Result<Self, InvalidSelection> {
         if !safe_path(path)
@@ -118,7 +119,7 @@ impl MonitorIndex {
 pub enum WallpaperCommand {
     /// The vendor defaults to the first display if no index was supplied.
     OpenVideo {
-        video: ApprovedVideo,
+        video: LocalVideoSelection,
         monitor: Option<MonitorIndex>,
     },
     /// Vendor pause/play affect all wallpapers, not an individual monitor.
@@ -194,6 +195,9 @@ pub struct WallpaperResult {
 /// Implementations must not launch during bind/availability. Before each invoke
 /// they must recheck the same process, the trusted executable and the selected
 /// local media, dispatch only the command's argument array and bound child wait.
+/// `approve_video` must bind an actual file identity during explicit local user
+/// selection. A subsequent OpenVideo must consume that one-shot approval and
+/// recheck the same file at dispatch. A path alone is never approval.
 /// Do not retry an uncertain invocation or terminate unrelated processes.
 pub trait WallpaperEngineHost {
     type Session;
@@ -204,7 +208,15 @@ pub trait WallpaperEngineHost {
         pid: NonZeroU32,
     ) -> Result<Self::Session, Availability>;
 
-    fn availability(&mut self, session: &Self::Session) -> Availability;
+    fn availability(&mut self, session: &mut Self::Session) -> Availability;
+
+    fn approve_video(
+        &mut self,
+        session: &mut Self::Session,
+        selection: &LocalVideoSelection,
+    ) -> Result<(), DispatchRejection>;
+
+    fn revoke_video(&mut self, session: &mut Self::Session);
 
     fn invoke(&mut self, session: &mut Self::Session, command: &WallpaperCommand) -> Dispatch;
 }
@@ -244,19 +256,51 @@ impl<H: WallpaperEngineHost> WallpaperEngine<H> {
     }
 
     pub fn disable(&mut self) {
+        self.revoke_video();
         self.session = None;
         self.last_unavailable = Availability::Disabled;
     }
 
     pub fn availability(&mut self) -> Availability {
-        match &self.session {
+        match &mut self.session {
             Some(session) => self.host.availability(session),
             None => self.last_unavailable,
         }
     }
 
+    /// Bind one user-approved local file to the active process session. Replacing
+    /// or unsuccessfully selecting a different file revokes the old approval.
+    pub fn approve_video(
+        &mut self,
+        selection: &LocalVideoSelection,
+    ) -> Result<(), DispatchRejection> {
+        self.revoke_video();
+        match self.availability() {
+            Availability::Available => match &mut self.session {
+                Some(session) => self.host.approve_video(session, selection),
+                None => Err(DispatchRejection::IdentityUnverified),
+            },
+            Availability::Disabled => Err(DispatchRejection::Disabled),
+            Availability::NotRunning => Err(DispatchRejection::NotRunning),
+            Availability::IdentityUnverified => Err(DispatchRejection::IdentityUnverified),
+        }
+    }
+
+    /// Revoke an abandoned selection without launching or reading a wallpaper.
+    pub fn revoke_video(&mut self) {
+        if let Some(session) = &mut self.session {
+            self.host.revoke_video(session);
+        }
+    }
+
     pub fn execute(&mut self, command: &WallpaperCommand) -> WallpaperResult {
-        let dispatch = match self.availability() {
+        let availability = self.availability();
+        if availability != Availability::Available
+            && matches!(command, WallpaperCommand::OpenVideo { .. })
+        {
+            self.revoke_video();
+        }
+        let dispatch = match availability {
             Availability::Available => match &mut self.session {
                 Some(session) => self.host.invoke(session, command),
                 None => Dispatch::NotDispatched(DispatchRejection::IdentityUnverified),

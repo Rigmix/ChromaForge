@@ -35,8 +35,8 @@ fn executable_approval_is_absolute_and_restricted_to_vendor_names() {
 
 #[test]
 fn video_approval_rejects_projects_scripts_remote_paths_and_ambiguous_names() {
-    assert!(ApprovedVideo::from_local_user_selection(VIDEO).is_ok());
-    assert!(ApprovedVideo::from_local_user_selection(r"D:\Vídeos\Ocean.MP4").is_ok());
+    assert!(LocalVideoSelection::from_local_user_selection(VIDEO).is_ok());
+    assert!(LocalVideoSelection::from_local_user_selection(r"D:\Vídeos\Ocean.MP4").is_ok());
     for path in [
         "https://example.test/test.mp4",
         r"\\host\media\video.mp4",
@@ -55,16 +55,17 @@ fn video_approval_rejects_projects_scripts_remote_paths_and_ambiguous_names() {
         r"C:\dir\video.mp4 ",
         "C:\\dir\\bad\0.mp4",
     ] {
-        assert!(ApprovedVideo::from_local_user_selection(path).is_err());
+        assert!(LocalVideoSelection::from_local_user_selection(path).is_err());
     }
     assert!(
-        ApprovedVideo::from_local_user_selection(&format!("C:\\{}.mp4", "x".repeat(240))).is_err()
+        LocalVideoSelection::from_local_user_selection(&format!("C:\\{}.mp4", "x".repeat(240)))
+            .is_err()
     );
 }
 
 #[test]
 fn only_documented_argument_arrays_are_constructed() {
-    let video = ApprovedVideo::from_local_user_selection(VIDEO).unwrap();
+    let video = LocalVideoSelection::from_local_user_selection(VIDEO).unwrap();
     assert_eq!(
         WallpaperCommand::OpenVideo {
             video: video.clone(),
@@ -97,13 +98,20 @@ struct MockState {
     binding_failure: Option<Availability>,
     calls: Vec<Vec<String>>,
     outcome: Dispatch,
+    media_identity: u64,
+    media_available: bool,
 }
 
 #[derive(Clone)]
 struct MockHost(Rc<RefCell<MockState>>);
 
+struct MockSession {
+    pid: NonZeroU32,
+    approved: Option<(LocalVideoSelection, u64)>,
+}
+
 impl WallpaperEngineHost for MockHost {
-    type Session = NonZeroU32;
+    type Session = MockSession;
 
     fn bind(
         &mut self,
@@ -113,17 +121,49 @@ impl WallpaperEngineHost for MockHost {
         assert_eq!(executable.as_path(), EXE);
         let mut state = self.0.borrow_mut();
         state.binds += 1;
-        state.binding_failure.map_or(Ok(pid), Err)
+        state.binding_failure.map_or(
+            Ok(MockSession {
+                pid,
+                approved: None,
+            }),
+            Err,
+        )
     }
 
-    fn availability(&mut self, session: &Self::Session) -> Availability {
-        assert_eq!(session.get(), 42);
+    fn availability(&mut self, session: &mut Self::Session) -> Availability {
+        assert_eq!(session.pid.get(), 42);
         self.0.borrow().availability
     }
 
+    fn approve_video(
+        &mut self,
+        session: &mut Self::Session,
+        selection: &LocalVideoSelection,
+    ) -> Result<(), DispatchRejection> {
+        session.approved = None;
+        let state = self.0.borrow();
+        if !state.media_available {
+            return Err(DispatchRejection::LocalFileUnverified);
+        }
+        session.approved = Some((selection.clone(), state.media_identity));
+        Ok(())
+    }
+
+    fn revoke_video(&mut self, session: &mut Self::Session) {
+        session.approved = None;
+    }
+
     fn invoke(&mut self, session: &mut Self::Session, command: &WallpaperCommand) -> Dispatch {
-        assert_eq!(session.get(), 42);
+        assert_eq!(session.pid.get(), 42);
         let mut state = self.0.borrow_mut();
+        if let WallpaperCommand::OpenVideo { video, .. } = command {
+            let matched = session.approved.take().is_some_and(|(selected, identity)| {
+                &selected == video && identity == state.media_identity && state.media_available
+            });
+            if !matched {
+                return Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified);
+            }
+        }
         state.calls.push(command.arguments());
         state.outcome
     }
@@ -136,6 +176,8 @@ fn mock() -> (Rc<RefCell<MockState>>, WallpaperEngine<MockHost>) {
         binding_failure: None,
         calls: vec![],
         outcome: Dispatch::CommandExitedSuccessfully,
+        media_identity: 1,
+        media_available: true,
     }));
     (state.clone(), WallpaperEngine::disabled(MockHost(state)))
 }
@@ -229,4 +271,109 @@ fn uncertain_and_refused_launches_remain_unknown_without_automatic_retry() {
         );
         assert_eq!(state.borrow().calls.len(), before + 1);
     }
+}
+
+fn video_selection() -> LocalVideoSelection {
+    LocalVideoSelection::from_local_user_selection(VIDEO).unwrap()
+}
+
+fn open_video(video: LocalVideoSelection) -> WallpaperCommand {
+    WallpaperCommand::OpenVideo {
+        video,
+        monitor: Some(MonitorIndex::new(0).unwrap()),
+    }
+}
+
+#[test]
+fn lexical_selection_is_not_approval_and_success_consumes_it_once() {
+    let (state, mut engine) = mock();
+    assert_eq!(
+        engine.approve_video(&video_selection()),
+        Err(DispatchRejection::Disabled)
+    );
+    assert_eq!(enable(&mut engine), Availability::Available);
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    assert!(state.borrow().calls.is_empty());
+    engine.approve_video(&video_selection()).unwrap();
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::CommandExitedSuccessfully
+    );
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    assert_eq!(state.borrow().calls.len(), 1);
+}
+
+#[test]
+fn changed_file_identity_or_different_path_does_not_dispatch_and_revokes_approval() {
+    let (state, mut engine) = mock();
+    assert_eq!(enable(&mut engine), Availability::Available);
+    engine.approve_video(&video_selection()).unwrap();
+    state.borrow_mut().media_identity = 2;
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    state.borrow_mut().media_identity = 1;
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    engine.approve_video(&video_selection()).unwrap();
+    let other = LocalVideoSelection::from_local_user_selection(r"D:\other.mp4").unwrap();
+    assert_eq!(
+        engine.execute(&open_video(other)).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    assert!(state.borrow().calls.is_empty());
+}
+
+#[test]
+fn failed_reselection_revocation_unavailability_and_rebind_drop_old_approval() {
+    let (state, mut engine) = mock();
+    assert_eq!(enable(&mut engine), Availability::Available);
+    engine.approve_video(&video_selection()).unwrap();
+    state.borrow_mut().media_available = false;
+    assert_eq!(
+        engine.approve_video(&video_selection()),
+        Err(DispatchRejection::LocalFileUnverified)
+    );
+    state.borrow_mut().media_available = true;
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    engine.approve_video(&video_selection()).unwrap();
+    engine.revoke_video();
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    engine.approve_video(&video_selection()).unwrap();
+    state.borrow_mut().availability = Availability::NotRunning;
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::NotRunning)
+    );
+    state.borrow_mut().availability = Availability::Available;
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    engine.approve_video(&video_selection()).unwrap();
+    assert_eq!(enable(&mut engine), Availability::Available);
+    assert_eq!(
+        engine.execute(&open_video(video_selection())).dispatch,
+        Dispatch::NotDispatched(DispatchRejection::LocalFileUnverified)
+    );
+    assert!(state.borrow().calls.is_empty());
 }
