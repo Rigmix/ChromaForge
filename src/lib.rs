@@ -3,6 +3,7 @@
 //! Initial mock-only lighting use case. No hardware or operating-system I/O.
 
 pub mod discovery;
+pub mod openrgb;
 
 use std::collections::BTreeMap;
 
