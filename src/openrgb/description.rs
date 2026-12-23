@@ -206,3 +206,13 @@ pub(super) fn discard_profile_list(payload: &[u8]) -> Result<(), DiscoveryError>
     }
     cursor.exhausted()
 }
+
+pub(super) fn validate_detection_progress(payload: &[u8]) -> Result<(), DiscoveryError> {
+    let mut cursor = Cursor(payload);
+    if cursor.word()? != payload.len() {
+        return Err(DiscoveryError::MalformedResponse);
+    }
+    cursor.words(1)?; // detection percent is not interpreted or exposed
+    cursor.string()?;
+    cursor.exhausted()
+}

@@ -223,7 +223,6 @@ struct Session<'a, W, C> {
     deadline: Instant,
     response_bytes: usize,
     frames: usize,
-    saw_server_name: bool,
 }
 
 impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
@@ -308,19 +307,19 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
         loop {
             let frame = self.frame()?;
             match frame.opcode {
-                SERVER_NAME if frame.id == 0 && !self.saw_server_name => {
+                SERVER_NAME if frame.id == 0 => {
                     if frame.payload.len() > 256 {
                         return Err(DiscoveryError::LimitExceeded);
                     }
                     description::nul_bytes(&frame.payload)?;
-                    self.saw_server_name = true;
                 }
                 DEVICE_LIST_UPDATED | DETECTION_STARTED | DETECTION_COMPLETE
                     if frame.id == 0 && frame.payload.is_empty() =>
                 {
                     return Err(DiscoveryError::InventoryChanged);
                 }
-                DETECTION_PROGRESS if frame.id == 0 && frame.payload.len() >= 10 => {
+                DETECTION_PROGRESS if frame.id == 0 => {
+                    description::validate_detection_progress(&frame.payload)?;
                     return Err(DiscoveryError::InventoryChanged);
                 }
                 CONTROLLER_SIGNAL_UPDATE => description::signal_update(&frame.payload)?,
@@ -393,7 +392,6 @@ fn snapshot<W: Wire, C: FnMut() -> Instant>(
         deadline,
         response_bytes: 0,
         frames: 0,
-        saw_server_name: false,
     };
     session.request(Request::Version)?;
     let ids = controller_ids(&session.request(Request::List)?)?;

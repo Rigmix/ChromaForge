@@ -298,7 +298,6 @@ fn bounds_headers_controller_count_and_total_before_reading_declared_bodies() {
         deadline: start + TOTAL_TIME,
         response_bytes: MAX_RESPONSE - HEADER_BYTES - 3,
         frames: 0,
-        saw_server_name: false,
     };
     assert!(matches!(
         session.frame(),
@@ -482,6 +481,79 @@ fn metadata_signal_invalidates_inventory_and_malformed_or_unknown_signal_fails_c
         frame(0, 160, &words(&[4])),
     ] {
         let wire = [negotiation(), listing(&[17]), notice].concat();
+        assert_eq!(
+            run(&mut Fixture::new(wire)).unwrap_err(),
+            DiscoveryError::MalformedResponse
+        );
+    }
+}
+
+#[test]
+fn accepts_bounded_server_renames_during_discovery_without_exposing_names() {
+    let feed = [
+        negotiation(),
+        frame(0, 51, b"private new server name\0"),
+        listing(&[17]),
+        frame(0, 51, b"private updated server name\0"),
+        frame(17, 1, &complete_description()),
+        acknowledgement(17, 1, 0),
+        list_reply(&[17]),
+        frame(0, 51, b"private third name\0"),
+        acknowledgement(0, 0, 0),
+    ]
+    .concat();
+    let mut wire = Fixture::new(feed);
+    wire.chunk = 2;
+    let observed = run(&mut wire).unwrap();
+    assert_eq!(observed.controllers().len(), 1);
+    assert!(!format!("{observed:?}").contains("private"));
+    assert_eq!(
+        wire.sent,
+        [
+            frame(0, 40, &words(&[6])),
+            frame(0, 0, &[]),
+            frame(17, 1, &words(&[6])),
+            frame(0, 0, &[]),
+        ]
+        .concat()
+    );
+    let invalid = [negotiation(), frame(0, 51, b"no terminator")].concat();
+    assert_eq!(
+        run(&mut Fixture::new(invalid)).unwrap_err(),
+        DiscoveryError::MalformedResponse
+    );
+}
+
+fn progress_description() -> Vec<u8> {
+    let mut payload = words(&[0, 41]);
+    string(&mut payload, "private detection status");
+    let len = payload.len() as u32;
+    payload[..4].copy_from_slice(&len.to_le_bytes());
+    payload
+}
+
+#[test]
+fn validates_detection_progress_shape_before_invalidating_inventory() {
+    let valid = progress_description();
+    let active = [negotiation(), listing(&[17]), frame(0, 102, &valid)].concat();
+    assert_eq!(
+        run(&mut Fixture::new(active)).unwrap_err(),
+        DiscoveryError::InventoryChanged
+    );
+
+    let mut wrong_total = valid.clone();
+    wrong_total[..4].copy_from_slice(&0u32.to_le_bytes());
+    let mut wrong_string_length = valid.clone();
+    wrong_string_length[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+    let mut missing_nul = valid.clone();
+    *missing_nul.last_mut().unwrap() = b'x';
+    let mut trailing = valid;
+    trailing.push(0);
+    let len = trailing.len() as u32;
+    trailing[..4].copy_from_slice(&len.to_le_bytes());
+
+    for payload in [wrong_total, wrong_string_length, missing_nul, trailing] {
+        let wire = [negotiation(), listing(&[17]), frame(0, 102, &payload)].concat();
         assert_eq!(
             run(&mut Fixture::new(wire)).unwrap_err(),
             DiscoveryError::MalformedResponse
