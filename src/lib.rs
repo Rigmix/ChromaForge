@@ -4,6 +4,7 @@
 
 pub mod discovery;
 pub mod openrgb;
+pub mod wallpaper;
 
 use std::collections::BTreeMap;
 
