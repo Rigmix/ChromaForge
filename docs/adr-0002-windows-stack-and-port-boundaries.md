@@ -17,7 +17,7 @@ Choose a Windows-first desktop stack that reuses the typed Rust core, keeps priv
 
 ## Initial contracts
 
-The dependency direction is renderer → narrow application command → domain/use case → port → adapter. Tauri, the platform, database drivers and vendor data stay outside the domain. Review the [desktop threat model](desktop-threat-model.md) for the existing simulated surface; extending any capability needs separate review.
+At runtime, a renderer request reaches a narrow application command and its use case, which invokes a port. Source dependencies point inward: the core owns the port, and the adapter implements and depends on it. The use case depends on the port, not the concrete adapter. Tauri, the platform, database drivers and vendor data stay outside the domain. Review the [desktop threat model](desktop-threat-model.md) for the existing simulated surface; extending any capability needs separate review.
 
 | Boundary | In the simulator today | Accepted rule for future implementation |
 | --- | --- | --- |
