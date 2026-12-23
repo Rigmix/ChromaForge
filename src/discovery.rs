@@ -136,6 +136,7 @@ pub enum ConnectionState {
 pub struct DiscoveredDevice {
     state: ConnectionState,
     last_capabilities: DeviceCapabilities,
+    confirmed_absent: bool,
 }
 
 impl DiscoveredDevice {
@@ -222,14 +223,37 @@ impl DeviceCatalog {
             .keys()
             .filter(|id| !self.devices.contains_key(*id))
             .count();
-        if self.devices.len() + added > MAX_TRACKED_DEVICES {
+        let excess = (self.devices.len() + added).saturating_sub(MAX_TRACKED_DEVICES);
+        // Prefer omissions proven by this complete snapshot. Only then reclaim an
+        // existing disconnected tombstone backed by another adapter's complete poll.
+        // Losing a transport alone does not establish that its devices are absent.
+        let local_absences = self
+            .devices
+            .keys()
+            .filter(|id| id.adapter() == adapter && !incoming.contains_key(*id));
+        let other_tombstones = self.devices.iter().filter_map(|(id, entry)| {
+            (id.adapter() != adapter
+                && entry.confirmed_absent
+                && entry.state == ConnectionState::Disconnected)
+                .then_some(id)
+        });
+        let reclaimed: Vec<_> = local_absences
+            .chain(other_tombstones)
+            .take(excess)
+            .cloned()
+            .collect();
+        if reclaimed.len() != excess {
             return Err(DiscoveryFailure::LimitExceeded);
         }
 
-        // Do not partially update on a malformed report. Only this adapter is affected.
+        // All validation and capacity accounting precede any inventory update.
+        for id in reclaimed {
+            self.devices.remove(&id);
+        }
         for (id, entry) in &mut self.devices {
             if id.adapter() == adapter && !incoming.contains_key(id) {
                 entry.state = ConnectionState::Disconnected;
+                entry.confirmed_absent = true;
             }
         }
         for (id, capabilities) in incoming {
@@ -238,6 +262,7 @@ impl DeviceCatalog {
                 DiscoveredDevice {
                     state: ConnectionState::Connected,
                     last_capabilities: capabilities,
+                    confirmed_absent: false,
                 },
             );
         }

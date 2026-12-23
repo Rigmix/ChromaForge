@@ -229,3 +229,93 @@ fn bounds_snapshot_sizes_and_keeps_stale_support_unconfirmed() {
         ConnectionState::Unconfirmed
     );
 }
+
+// Four complete snapshots fill the catalog while each adapter remains at its report limit.
+fn full_catalog() -> DeviceCatalog {
+    let mut catalog = DeviceCatalog::default();
+    for namespace in ["alpha", "beta", "gamma", "delta"] {
+        let mut fixture = Fixture {
+            adapter: adapter(namespace),
+            next: Ok(numbered_reports("old")),
+        };
+        catalog.refresh(&mut fixture).unwrap();
+    }
+    assert_eq!(catalog.devices().count(), 1024);
+    catalog
+}
+
+fn numbered_reports(prefix: &str) -> Vec<DeviceReport> {
+    (0..256)
+        .map(|index| report(&format!("{prefix}-{index:03}"), StaticColor::Supported))
+        .collect()
+}
+
+#[test]
+fn at_capacity_complete_snapshot_can_replace_its_own_absent_devices() {
+    let mut catalog = full_catalog();
+    let mut a = Fixture {
+        adapter: adapter("alpha"),
+        next: Ok(numbered_reports("replacement")),
+    };
+    let old = qualified("alpha", "old-000");
+    let new = qualified("alpha", "replacement-000");
+    let untouched = qualified("beta", "old-000");
+    let group = DeviceGroup::new([old.clone(), untouched.clone()]).unwrap();
+
+    catalog.refresh(&mut a).unwrap();
+    assert_eq!(catalog.devices().count(), 1024);
+    assert!(catalog.get(&old).is_none());
+    assert!(catalog.get(&new).unwrap().reports_static_color_now());
+    assert!(catalog.get(&untouched).unwrap().reports_static_color_now());
+    assert_eq!(
+        group.static_color_members(&catalog).collect::<Vec<_>>(),
+        [&untouched]
+    );
+}
+
+#[test]
+fn capacity_reuses_only_confirmed_other_adapter_tombstones() {
+    let mut catalog = full_catalog();
+    let mut newcomer = Fixture {
+        adapter: adapter("extras"),
+        next: Ok(vec![report("entry", StaticColor::Unknown)]),
+    };
+    let beta_id = qualified("beta", "old-000");
+    let keep = qualified("gamma", "old-000");
+
+    assert_eq!(
+        catalog.refresh(&mut newcomer),
+        Err(DiscoveryFailure::LimitExceeded)
+    );
+    assert!(catalog.get(&beta_id).unwrap().reports_static_color_now());
+
+    // A transport disconnect says nothing about which device identities are absent.
+    catalog.mark_disconnected(&adapter("beta"));
+    assert_eq!(
+        catalog.refresh(&mut newcomer),
+        Err(DiscoveryFailure::LimitExceeded)
+    );
+    assert!(catalog.get(&beta_id).is_some());
+    assert!(catalog.get(&keep).unwrap().reports_static_color_now());
+
+    // A new authoritative empty beta inventory confirms which identities were absent.
+    let mut beta = Fixture {
+        adapter: adapter("beta"),
+        next: Ok(vec![]),
+    };
+    catalog.refresh(&mut beta).unwrap();
+    catalog.refresh(&mut newcomer).unwrap();
+    assert_eq!(catalog.devices().count(), 1024);
+    assert!(catalog.get(&beta_id).is_none());
+    assert_eq!(
+        catalog.get(&qualified("beta", "old-001")).unwrap().state(),
+        ConnectionState::Disconnected
+    );
+    assert!(catalog.get(&keep).unwrap().reports_static_color_now());
+    assert!(
+        !catalog
+            .get(&qualified("extras", "entry"))
+            .unwrap()
+            .reports_static_color_now()
+    );
+}
