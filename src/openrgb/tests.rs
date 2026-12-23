@@ -67,9 +67,13 @@ fn acknowledgement(id: u32, of: u32, status: u32) -> Vec<u8> {
     frame(id, 10, &words(&[of, status]))
 }
 
-fn listing(ids: &[u32]) -> Vec<u8> {
+fn list_reply(ids: &[u32]) -> Vec<u8> {
     let list = [vec![ids.len() as u32], ids.to_vec()].concat();
     frame(0, 0, &words(&list))
+}
+
+fn listing(ids: &[u32]) -> Vec<u8> {
+    [list_reply(ids), acknowledgement(0, 0, 0)].concat()
 }
 
 fn short(buf: &mut Vec<u8>, value: u16) {
@@ -279,7 +283,8 @@ fn bounds_headers_controller_count_and_total_before_reading_declared_bodies() {
     assert_eq!(run(&mut wire).unwrap_err(), DiscoveryError::LimitExceeded);
     assert_eq!(wire.read_offset, HEADER_BYTES);
 
-    let too_many = [negotiation(), frame(0, 0, &words(&[65]))].concat();
+    let over_limit: Vec<_> = (0..65).collect();
+    let too_many = [negotiation(), listing(&over_limit)].concat();
     assert_eq!(
         run(&mut Fixture::new(too_many)).unwrap_err(),
         DiscoveryError::LimitExceeded
@@ -389,4 +394,97 @@ fn timeout_disconnect_and_absent_service_are_distinct_and_slow_drip_cannot_exten
     assert_eq!(result.unwrap_err(), DiscoveryError::Timeout);
     assert!(wire.read_offset > 0);
     assert!(wire.last_wait.unwrap() < Duration::from_millis(95));
+}
+
+fn controller_signal(id: u32, reason: u32, detail: &[u8]) -> Vec<u8> {
+    let mut payload = words(&[(8 + detail.len()) as u32, reason]);
+    payload.extend_from_slice(detail);
+    frame(id, 1150, &payload)
+}
+
+fn profile_list_notice() -> Vec<u8> {
+    let mut payload = words(&[0]);
+    short(&mut payload, 1);
+    string(&mut payload, "private profile name");
+    let len = payload.len() as u32;
+    payload[..4].copy_from_slice(&len.to_le_bytes());
+    frame(0, 160, &payload)
+}
+
+#[test]
+fn list_body_requires_its_own_ack_before_any_follow_on_request() {
+    let unacknowledged = [negotiation(), list_reply(&[])].concat();
+    let mut wire = Fixture::new(unacknowledged);
+    assert_eq!(run(&mut wire).unwrap_err(), DiscoveryError::Disconnected);
+    assert_eq!(
+        wire.sent,
+        [frame(0, 40, &words(&[6])), frame(0, 0, &[])].concat()
+    );
+}
+
+#[test]
+fn ignores_well_formed_color_and_profile_notices_without_writes_or_private_output() {
+    let mut colors = vec![2, 0];
+    colors.extend(words(&[0x01_0203, 0x04_0506]));
+    let feed = [
+        negotiation(),
+        list_reply(&[17]),
+        controller_signal(17, 0, &colors),
+        acknowledgement(0, 0, 0),
+        profile_list_notice(),
+        frame(17, 1, &complete_description()),
+        controller_signal(17, 0, &[0, 0]),
+        acknowledgement(17, 1, 0),
+        acknowledgement(0, 0, 0),
+        profile_list_notice(),
+        list_reply(&[17]),
+    ]
+    .concat();
+    let mut wire = Fixture::new(feed);
+    wire.chunk = 2;
+    let observed = run(&mut wire).unwrap();
+    assert_eq!(observed.controllers().len(), 1);
+    assert!(!format!("{observed:?}").contains("private"));
+    assert_eq!(
+        wire.sent,
+        [
+            frame(0, 40, &words(&[6])),
+            frame(0, 0, &[]),
+            frame(17, 1, &words(&[6])),
+            frame(0, 0, &[]),
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn metadata_signal_invalidates_inventory_and_malformed_or_unknown_signal_fails_closed() {
+    let controller = complete_description();
+    for reason in [1, 7, 10] {
+        let wire = [
+            negotiation(),
+            listing(&[17]),
+            controller_signal(17, reason, &controller[4..]),
+        ]
+        .concat();
+        assert_eq!(
+            run(&mut Fixture::new(wire)).unwrap_err(),
+            DiscoveryError::InventoryChanged
+        );
+    }
+
+    let mut truncated_color_vector = vec![2, 0];
+    truncated_color_vector.extend(words(&[1]));
+    for notice in [
+        controller_signal(17, 0, &truncated_color_vector),
+        controller_signal(17, 3, &[0, 0, 0, 0]),
+        controller_signal(17, 11, &[]),
+        frame(0, 160, &words(&[4])),
+    ] {
+        let wire = [negotiation(), listing(&[17]), notice].concat();
+        assert_eq!(
+            run(&mut Fixture::new(wire)).unwrap_err(),
+            DiscoveryError::MalformedResponse
+        );
+    }
 }

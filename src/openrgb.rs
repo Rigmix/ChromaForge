@@ -28,6 +28,8 @@ const DEVICE_LIST_UPDATED: u32 = 100;
 const DETECTION_STARTED: u32 = 101;
 const DETECTION_PROGRESS: u32 = 102;
 const DETECTION_COMPLETE: u32 = 103;
+const PROFILE_LIST_UPDATED: u32 = 160;
+const CONTROLLER_SIGNAL_UPDATE: u32 = 1150;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DiscoveryError {
@@ -301,8 +303,8 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
     fn request(&mut self, request: Request) -> Result<Vec<u8>, DiscoveryError> {
         self.send(request)?;
         let mut data = None;
-        // The released server ACKs the two requests with a nonempty payload.
-        let mut acknowledged = !request.has_version_body();
+        // The release_1.1 server ACKs all three requests, including the empty List.
+        let mut acknowledged = false;
         loop {
             let frame = self.frame()?;
             match frame.opcode {
@@ -320,6 +322,10 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
                 }
                 DETECTION_PROGRESS if frame.id == 0 && frame.payload.len() >= 10 => {
                     return Err(DiscoveryError::InventoryChanged);
+                }
+                CONTROLLER_SIGNAL_UPDATE => description::signal_update(&frame.payload)?,
+                PROFILE_LIST_UPDATED if frame.id == 0 => {
+                    description::discard_profile_list(&frame.payload)?;
                 }
                 ACK if frame.id == request.id() && !acknowledged && frame.payload.len() == 8 => {
                     if as_u32(&frame.payload[..4])? != request.opcode() {

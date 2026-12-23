@@ -133,6 +133,10 @@ pub(super) fn parse(payload: &[u8]) -> Result<Metadata, DiscoveryError> {
     if cursor.word()? != payload.len() {
         return Err(DiscoveryError::MalformedResponse);
     }
+    device_data(cursor)
+}
+
+fn device_data(mut cursor: Cursor<'_>) -> Result<Metadata, DiscoveryError> {
     cursor.words(1)?; // controller type: not used to infer capabilities
     let name = label(cursor.string()?)?;
     let vendor = label(cursor.string()?)?;
@@ -169,4 +173,36 @@ pub(super) fn parse(payload: &[u8]) -> Result<Metadata, DiscoveryError> {
         vendor,
         zones,
     })
+}
+
+pub(super) fn signal_update(payload: &[u8]) -> Result<(), DiscoveryError> {
+    let mut cursor = Cursor(payload);
+    if cursor.word()? != payload.len() {
+        return Err(DiscoveryError::MalformedResponse);
+    }
+    match cursor.word()? {
+        0 => {
+            // The published v6 UpdateLEDs notification contains only the color vector.
+            cursor.colors()?;
+            cursor.exhausted()
+        }
+        1..=10 => {
+            // The server appends an entire device block to documented metadata updates.
+            // Verify its structure without keeping or applying it, then invalidate the snapshot.
+            device_data(cursor)?;
+            Err(DiscoveryError::InventoryChanged)
+        }
+        _ => Err(DiscoveryError::MalformedResponse),
+    }
+}
+
+pub(super) fn discard_profile_list(payload: &[u8]) -> Result<(), DiscoveryError> {
+    let mut cursor = Cursor(payload);
+    if cursor.word()? != payload.len() {
+        return Err(DiscoveryError::MalformedResponse);
+    }
+    for _ in 0..cursor.short()? {
+        cursor.string()?;
+    }
+    cursor.exhausted()
 }

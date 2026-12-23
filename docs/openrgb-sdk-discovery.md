@@ -10,12 +10,14 @@ listener, launcher, installer, driver access, or hardware write path.
 
 - The adapter only requests the SDK version, controller count/list and
   controller descriptions. It sends its v6 maximum, checks the exact v6 reply
-  and consumes the released server's acknowledgements and server-name
-  notification as protocol metadata. A timeout does not imply an older protocol.
+  and consumes matching acknowledgements for every request, including both
+  controller listings. A timeout does not imply an older protocol.
 - One snapshot includes a fresh check of the controller IDs before returning.
   Hotplug/detection notifications, timeouts, truncated or malformed responses,
-  and changed inventory return no partial list. The local process behind the
-  endpoint is not authenticated by the SDK; a snapshot contains its reports,
+  metadata-changing controller notifications and changed inventory return no
+  partial list. Valid server-name, LED-colour-only and profile-list notices are
+  bounded and discarded without replies or publication. The local process
+  behind the endpoint is not authenticated by the SDK; a snapshot contains its reports,
   not independently verified device or support claims.
 - The socket has a 300 ms connect cap and a three-second total budget. One
   snapshot permits at most 64 controllers, 512 KiB per response frame and
@@ -33,4 +35,5 @@ listener, launcher, installer, driver access, or hardware write path.
 
 Reference: [OpenRGB 1.1 release](https://openrgb.org/releases.html),
 [release_1.1 SDK specification](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md),
-and [released server request dispatch](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/NetworkServer.cpp).
+[released server request dispatch](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/NetworkServer.cpp),
+and [release_1.1 controller update reasons](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/RGBControllerAPI.md).
