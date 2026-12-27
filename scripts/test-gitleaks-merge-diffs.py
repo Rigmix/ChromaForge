@@ -39,9 +39,9 @@ results = []
 for opts in (f'--root {head}', f'--root --diff-merges=separate {head}'):
     scan = subprocess.run([str(scanner), 'git', '--config', str(config),
                            '--gitleaks-ignore-path', str(ignore), '--ignore-gitleaks-allow',
-                           '--log-opts=' + opts, '--redact=100', '--no-banner', '--no-color',
+                           '--log-opts=' + opts, '--exit-code=23', '--redact=100', '--no-banner', '--no-color',
                            str(root)], capture_output=True, timeout=30)
     results.append(scan.returncode)
-if results != [0, 1]:
+if results != [0, 23]:
     raise SystemExit(f'Synthetic merge-only regression failed: exit codes {results}')
-print('Synthetic merge-only regression: default diff exit 0, separate merge diff exit 1')
+print('Synthetic merge-only regression: default diff exit 0, separate merge diff finding exit 23')

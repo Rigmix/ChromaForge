@@ -51,8 +51,8 @@ new scanner directory is required. The source security gate:
    [Cargo Deny release](https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.22.3).
 2. Scans Git patches reachable from the exact expected full public commit,
    including separate-parent merge diffs to catch merge-resolution-only changes.
-   A disposable synthetic noncredential regression verifies detection; no raw
-   values or report are logged. Uses default rules, suppression comments disabled
+   A disposable synthetic noncredential regression requires a distinct finding
+   exit code (23, not generic scanner error 1); no raw values or report are logged. Uses default rules, suppression comments disabled
    and 100% log redaction; no user untracked or external files are read. Reachable
    commit count from Git is distinct from the scanner's parsed-diff count.
 3. Refreshes the official public RustSec advisory DB, verifies its checked-out
