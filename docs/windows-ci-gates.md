@@ -49,9 +49,12 @@ new scanner directory is required. The source security gate:
    only fixed executable paths and verifies executable SHA-256. No system
    installation. [Gitleaks release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1),
    [Cargo Deny release](https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.22.3).
-2. Scans only public Git history reachable from the exact expected full commit,
-   with default rules, suppression comments disabled and 100% log redaction;
-   no raw report is saved. Does not read untracked or external files.
+2. Scans Git patches reachable from the exact expected full public commit,
+   including separate-parent merge diffs to catch merge-resolution-only changes.
+   A disposable synthetic noncredential regression verifies detection; no raw
+   values or report are logged. Uses default rules, suppression comments disabled
+   and 100% log redaction; no user untracked or external files are read. Reachable
+   commit count from Git is distinct from the scanner's parsed-diff count.
 3. Refreshes the official public RustSec advisory DB, verifies its checked-out
    commit equals remote HEAD and logs revision/time, then runs locked offline
    advisories, licenses and allowed sources on core, both desktop graphs,
@@ -75,7 +78,9 @@ At merged #35 source `99633ab573ff1ff0d87ff9d4c4e7f943a2576ac33cf7f3c8addd6abf80
   Node 4/4, strict Clippy/rustfmt, TypeScript/Vite, non-mock embedded asset
   build and both JS/CSS keys passed for the preceding exact #35 candidate
   (see [#35](https://github.com/Rigmix/ChromaForge/pull/35)); not a claim of a CI run.
-- Gitleaks 8.30.1, exact reachable history with 31 commits, exit 0, no findings.
+- Gitleaks 8.30.1, initial scan reported 31 parsed commits, exit 0, no findings.
+  This earlier command did not explicitly scan separate-parent merge patches;
+  the current gate adds the merge-only regression and separate diff mode.
 - Cargo Deny 0.22.3: 5/5 graphs exited 0 for advisory, license and source checks
   with no error; 23 `license-not-encountered` warnings for smaller graphs.
   RustSec public HEAD `a2b2d223778c83426a56eee2f20ae3eb3127c50e`,
@@ -87,7 +92,9 @@ At merged #35 source `99633ab573ff1ff0d87ff9d4c4e7f943a2576ac33cf7f3c8addd6abf80
   verified; unselected lock records retained with explicit limitations.
 
 A successful hosted check is separate from this baseline evidence. Record the
-actual PR run/head, timestamp, toolchain/image, lock hashes and each job's result.
+actual PR run, source head/tree, GitHub-tested merge commit/tree (or push head),
+timestamp, toolchain/image, lock hashes and each job's result. The ordinary PR
+workflow tests the GitHub-generated merge commit, not necessarily the source head.
 If a scanner cannot run, a CI workflow is disabled, or new advisories/license
 changes appear, do not claim a green gate or suppress the finding to force a
 merge. Hardware/OpenRGB, live external integrations, installer, binary

@@ -57,7 +57,7 @@ function Assert-FreshOutput([string]$Root, [string[]]$Parts) {
     }
 }
 
-$git = (Get-Command git.exe -CommandType Application).Source
+$git = (Get-Command git.exe -CommandType Application | Select-Object -First 1).Source
 if ($expectedCommit -cnotmatch '^[0-9a-f]{64}$') {
     throw 'Set the full lowercase SHA-256 candidate commit ID before running.'
 }
@@ -106,11 +106,11 @@ foreach ($path in @('Cargo.lock', 'desktop/src-tauri/Cargo.lock',
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     Write-Output "Lock: $path Git blob=$actualBlob local SHA-256=$hash"
 }
-$node = (Get-Command node.exe -CommandType Application).Source
-$cargo = (Get-Command cargo.exe -CommandType Application).Source
-$rustc = (Get-Command rustc.exe -CommandType Application).Source
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+$cargo = (Get-Command cargo.exe -CommandType Application | Select-Object -First 1).Source
+$rustc = (Get-Command rustc.exe -CommandType Application | Select-Object -First 1).Source
 $nodeVersion = Invoke-Checked $node @('--version')
-$npm = (Get-Command npm.cmd -CommandType Application).Source
+$npm = (Get-Command npm.cmd -CommandType Application | Select-Object -First 1).Source
 $npmVersion = Invoke-Checked $npm @('--version')
 $rustVersion = Invoke-Checked $rustc @('--version')
 $cargoVersion = Invoke-Checked $cargo @('--version')

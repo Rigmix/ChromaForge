@@ -26,7 +26,9 @@ $config = Join-Path $ScannerRoot 'gitleaks-default.toml'
 $ignore = Join-Path $ScannerRoot 'gitleaks-empty.ignore'
 "[extend]`nuseDefault = true" | Set-Content -Encoding utf8 -LiteralPath $config
 New-Item -ItemType File -Path $ignore -ErrorAction Stop | Out-Null
-Invoke-Checked $gitleaks @('git', '--config', $config, '--gitleaks-ignore-path', $ignore, '--ignore-gitleaks-allow', "--log-opts=--root $ExpectedCommit", '--redact=100', '--no-banner', '--no-color', '--timeout=120', '.')
+Write-Output "Reachable Git commits: $(Invoke-Checked git @('rev-list','--count',$ExpectedCommit)); scanner parsed-diff count is separate."
+Invoke-Checked python @('scripts/test-gitleaks-merge-diffs.py',$gitleaks,(Join-Path $ScannerRoot 'merge-secret-fixture'),$config,$ignore)
+Invoke-Checked $gitleaks @('git', '--config', $config, '--gitleaks-ignore-path', $ignore, '--ignore-gitleaks-allow', "--log-opts=--root --diff-merges=separate $ExpectedCommit", '--redact=100', '--no-banner', '--no-color', '--timeout=120', '.')
 
 # Refresh public RustSec DB, then use offline checks with no advisory ignores.
 Invoke-Checked $deny @('--config','deny.toml','--locked','--manifest-path','desktop/src-tauri/Cargo.toml','fetch','db')
