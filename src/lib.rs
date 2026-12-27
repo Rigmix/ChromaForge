@@ -4,6 +4,7 @@
 
 pub mod discovery;
 pub mod openrgb;
+pub mod profiles;
 pub mod wallpaper;
 
 use std::collections::BTreeMap;
@@ -30,6 +31,11 @@ impl DeviceId {
             return Err(InvalidDeviceId);
         }
         Ok(Self(id.to_owned()))
+    }
+
+    /// Stable application identity, not a physical serial or controller index.
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 

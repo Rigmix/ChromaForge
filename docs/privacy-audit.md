@@ -22,3 +22,19 @@ The app has no user account, identifier enrolment, telemetry, crash upload, capt
 ## Optional standalone Wallpaper Engine adapter
 
 The adapter in [Wallpaper Engine integration](wallpaper-engine-adapter.md) is not connected to the desktop IPC or startup. Its prospective local temporary data (approved paths, one selected process and one retained one-shot media file handle/identity until consumption or cancellation, and two transient SID equality values) and controls are documented there. No process enumeration, retained history, raw wallpaper reads, logs, network transfer or persisted paths are implemented. An independently reviewed consent/permission surface remains required before enabling it in the desktop.
+## Optional standalone SQLite profile adapter
+
+The [local profile-storage adapter](local-profile-storage.md) is not connected
+to the desktop IPC, startup or existing WebView preference. Its prospective
+app-controlled data and controls are:
+
+| Data | Purpose | Storage | Retention | User control |
+| --- | --- | --- | --- | --- |
+| Named profile, repository-assigned ID and revision | Store and edit intended configuration; distinguish concurrent versions. User-entered names may identify a person if the user chooses one. | Local SQLite only, in a future private application-selected path; tests use disposable files. | Until edited or logically deleted, no automatic expiry. | Repository supports create, get/list, edit, duplicate and delete; UI and export are not implemented. |
+| Stable application adapter/device mappings and desired RGB | Remember intended per-target settings, without recording a physical result. | SQLite profile mappings; no vendor serial, transient SDK ID or raw diagnostic, no observation or acknowledgement. | Until changed or the owning profile is logically deleted (mapping rows cascade). | Validated mappings can be replaced/removed through edit; deleting the profile removes its active mappings. No actual device operation takes place. |
+
+No network recipient, external processor or app-managed backup is introduced.
+The adapter itself does not emit diagnostic payloads or paths. Actual location,
+file permissions, UI controls, export (#12), OS backup policy, residual SQLite
+pages/journals and any secure-erasure requirements need separate release review.
+Logical SQL deletion is not evidence of physical erasure.
