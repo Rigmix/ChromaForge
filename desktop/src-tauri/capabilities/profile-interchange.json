@@ -1,0 +1,7 @@
+{
+  "identifier": "profile-interchange",
+  "description": "Allow local main to preview and import inert profile documents and export a selected revision; no file access or lighting commands.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-profile-preview-import-v1", "allow-profile-import-v1", "allow-profile-export-v1"]
+}

@@ -11,6 +11,7 @@ mock-ipc-tests = ["tauri/test"]
 chromaforge-core = { path = "../.." }
 chromaforge-sqlite-profiles = { path = "../../platform/sqlite-profiles" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.157"
 tauri = { version = "~2.13.1", default-features = false, features = ["wry"] }
 
 [build-dependencies]

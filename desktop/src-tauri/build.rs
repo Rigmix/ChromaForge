@@ -9,6 +9,9 @@ fn main() {
             "profile_edit_v1",
             "profile_duplicate_v1",
             "profile_delete_v1",
+            "profile_preview_import_v1",
+            "profile_import_v1",
+            "profile_export_v1",
         ]),
     ))
     .expect("build ChromaForge with explicit command permissions");
