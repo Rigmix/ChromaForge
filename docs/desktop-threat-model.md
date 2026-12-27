@@ -49,3 +49,18 @@ and verify that no profile write applies a simulated colour. Delivery of interac
 controls, real hardware, OS account ACL/backups, and artifact/release validation
 remain separate. Existing local OS-account assumptions still apply; command decoding
 does not bound the IPC framework's initial JSON allocation.
+
+## Native interchange boundary
+
+The [local v1 interchange codec and commands](profile-interchange.md) implement
+an inert desired-profile document, bounded UTF-8 byte size, exact object shape,
+schema version and domain validation. They reject unknown fields, duplicate
+fields/mappings, malformed or executable input, unsupported versions and stale
+export revision without following paths or executing commands. The native
+interchange capability is local-main-only; preview does not open storage, and
+explicit import uses the existing transactional create operation which rejects
+name conflicts. Missing targets stay unresolved desired mappings; real device
+presence/permission is not inferred. No hardware, external integration,
+network recipient or filesystem permission is introduced. Visible, user-selected
+local input/save controls are planned in #17; the native JSON IPC does not itself
+prove a user file-picker gesture.

@@ -116,6 +116,9 @@ impl From<NamedProfile> for Record {
 pub(crate) enum CommandError {
     Forbidden,
     InvalidInput,
+    InvalidDocument,
+    DocumentTooLarge,
+    UnsupportedDocumentVersion,
     NotFound,
     NameInUse,
     Conflict,
@@ -153,15 +156,15 @@ fn positive_number(value: &str) -> Result<i64, CommandError> {
     value.parse().map_err(|_| CommandError::InvalidInput)
 }
 
-fn parse_id(value: &str) -> Result<ProfileId, CommandError> {
+pub(super) fn parse_id(value: &str) -> Result<ProfileId, CommandError> {
     ProfileId::parse(positive_number(value)?).map_err(|_| CommandError::InvalidInput)
 }
 
-fn parse_revision(value: &str) -> Result<ProfileRevision, CommandError> {
+pub(super) fn parse_revision(value: &str) -> Result<ProfileRevision, CommandError> {
     ProfileRevision::parse(positive_number(value)?).map_err(|_| CommandError::InvalidInput)
 }
 
-fn ensure_main<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), CommandError> {
+pub(super) fn ensure_main<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), CommandError> {
     if window.label() == "main" {
         Ok(())
     } else {

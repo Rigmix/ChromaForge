@@ -21,9 +21,9 @@ struct SavedProfile {
 }
 
 // Own a fresh test directory without touching the actual Tauri app data path.
-struct DisposableProfileRoot(std::path::PathBuf);
+pub(super) struct DisposableProfileRoot(std::path::PathBuf);
 impl DisposableProfileRoot {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         loop {
@@ -39,7 +39,10 @@ impl DisposableProfileRoot {
             }
         }
     }
-    fn app(&self) -> ProfileFixtureApp {
+    pub(super) fn has_store(&self) -> bool {
+        self.0.join("profiles").exists()
+    }
+    pub(super) fn app(&self) -> ProfileFixtureApp {
         let storage = super::profile_storage::ProfileStorage::at_app_local_data(&self.0);
         ProfileFixtureApp {
             app: app_with_storage(storage.clone()),
@@ -49,7 +52,7 @@ impl DisposableProfileRoot {
 }
 // A Tauri mock manager can outlive the local App value. Ensure the fixture
 // closes its database connection explicitly before its root guard removes files.
-struct ProfileFixtureApp {
+pub(super) struct ProfileFixtureApp {
     app: tauri::App<MockRuntime>,
     storage: super::profile_storage::ProfileStorage,
 }

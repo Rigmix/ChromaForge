@@ -8,6 +8,10 @@ mod lighting;
 #[cfg(all(test, feature = "mock-ipc-tests"))]
 mod mock_ipc_tests;
 mod profile_commands;
+mod profile_interchange;
+mod profile_interchange_commands;
+#[cfg(all(test, feature = "mock-ipc-tests"))]
+mod profile_interchange_ipc_tests;
 #[cfg(all(test, feature = "mock-ipc-tests"))]
 mod profile_ipc_tests;
 mod profile_storage;
@@ -28,7 +32,10 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             profile_commands::profile_list_v1,
             profile_commands::profile_edit_v1,
             profile_commands::profile_duplicate_v1,
-            profile_commands::profile_delete_v1
+            profile_commands::profile_delete_v1,
+            profile_interchange_commands::profile_preview_import_v1,
+            profile_interchange_commands::profile_import_v1,
+            profile_interchange_commands::profile_export_v1
         ])
 }
 

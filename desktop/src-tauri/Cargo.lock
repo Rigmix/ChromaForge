@@ -267,6 +267,7 @@ dependencies = [
  "chromaforge-sqlite-profiles",
  "rusqlite",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "windows-sys 0.61.2",
