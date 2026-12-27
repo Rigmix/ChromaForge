@@ -1,6 +1,6 @@
 # SQLite profile adapter source-package provenance
 
-Scope: the standalone [SQLite profile adapter](local-profile-storage.md), not a Windows artifact or a redistribution clearance. See [third-party notices policy](third-party-notices-policy.md). The root core and desktop lockfiles are unchanged. During the isolated Linux validation on 27 December 2026, Cargo retrieved the default official crates.io sparse registry and archive sources. Each of the 11 registry archives below was SHA-256 verified against the exact [`Cargo.lock`](../platform/sqlite-profiles/Cargo.lock). Their archived package manifests and top-level license-file bytes match the extracted cache. Check the original upstream files/terms at release time; no license option is selected here, no full advisory scan or packaged inclusion/notice review is claimed.
+Scope: the standalone [SQLite profile adapter](local-profile-storage.md), not a Windows artifact or a redistribution clearance. See [third-party notices policy](third-party-notices-policy.md). The standalone adapter evidence below retains its own lock; the root core lock remains unchanged. Native composition additionally resolves the same SQLite runtime crate versions in the desktop lock, preserving the existing desktop `cc 1.15.0` instead of standalone `cc 1.16.0`. During the isolated Linux validation on 27 December 2026, Cargo retrieved the default official crates.io sparse registry and archive sources. Each of the 11 registry archives below was SHA-256 verified against the exact [`Cargo.lock`](../platform/sqlite-profiles/Cargo.lock). Their archived package manifests and top-level license-file bytes match the extracted cache. Check the original upstream files/terms at release time; no license option is selected here, no full advisory scan or packaged inclusion/notice review is claimed.
 
 | Package (exact lock) | Role | Manifest license expression | Top-level license files, SHA-256 |
 | --- | --- | --- | --- |
@@ -19,3 +19,20 @@ Scope: the standalone [SQLite profile adapter](local-profile-storage.md), not a 
 The selected `libsqlite3-sys` crate includes the SQLite 3.55.0 C amalgamation `sqlite3/sqlite3.c` (SHA-256 `d16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a`, upstream Fossil check-in `c63252be05c68d554991a6c822b67595ea35` in its header). The upstream [SQLite copyright page](https://sqlite.org/copyright.html) identifies the core SQLite source as public domain; keep the distinction between that material and the MIT-licensed Rust wrapper, and inspect any actual packaged C/compiled artifacts and their notices before distribution. The test executable reports SQLite 3.55.0. No system SQLite development package was required or installed. No third-party source files or compiled binaries are committed by this change; pinned crate archives are fetched separately by Cargo.
 
 Upstream: [rusqlite repository](https://github.com/rusqlite/rusqlite) and the [official sparse index record](https://index.crates.io/ru/sq/rusqlite) for `rusqlite 0.44.0` (not yanked at resolution; checksum `18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9`). `default-features=false`, `bundled` only; no optional load-extension, SQLCipher, cache or network feature selected. The lockfile inventory is not evidence of binary inclusion; reproduce feature/target resolution with `cargo tree --locked --offline --manifest-path platform/sqlite-profiles/Cargo.toml` and complete the applicable notices and security assessment before a release.
+
+## Native desktop lock extension
+
+The desktop lock adds the local adapter and five existing, standalone-reviewed
+registry package versions (`fallible-iterator 0.3.0`,
+`fallible-streaming-iterator 0.1.9`, `libsqlite3-sys 0.41.0`,
+`rusqlite 0.44.0`, `vcpkg 0.2.15`). No existing desktop package was upgraded. The narrow Windows metadata API reuses already locked windows-sys 0.61.2, and the disposable contention test uses the same already locked Rusqlite 0.44.0 as a dev-dependency; neither introduces another registry package.
+The desktop native dependency graph uses the existing locked `cc 1.15.0`
+build dependency. Its cached archive matched the desktop lock SHA-256
+`6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915`;
+archived LICENSE-APACHE and LICENSE-MIT hashes match the respective standalone
+`cc 1.16.0` text hashes above. Windows-target metadata archive readback
+verified 223 desktop registry packages and all 11 standalone registry packages
+against their respective lock checksums. This is source integrity and license
+text evidence, not a full legal or artifact notice inventory. Check actual target
+components before distribution. The standalone lock and Linux receipt remain independent
+of native Windows evidence.
