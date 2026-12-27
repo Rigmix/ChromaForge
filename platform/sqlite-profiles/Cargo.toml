@@ -1,0 +1,9 @@
+[package]
+name = "chromaforge-sqlite-profiles"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chromaforge-core = { path = "../.." }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }

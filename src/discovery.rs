@@ -16,6 +16,10 @@ impl AdapterId {
     pub fn parse(namespace: &str) -> Result<Self, crate::InvalidDeviceId> {
         DeviceId::parse(namespace).map(Self)
     }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
