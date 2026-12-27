@@ -125,9 +125,10 @@ python scripts/windows-source-license-inventory.py --cache $cache --metadata $me
 ```
 
 Compare the regenerated JSON structure with the committed inventory (formatting
-or newline differences are immaterial). The script checks selected archive
-hashes, archive manifest identity and npm lock consistency before reporting
-source evidence. It scans archive metadata without extracting, executing or
+or newline differences are immaterial). The script uses canonical tracked Git bytes for locks and project assets after
+verifying their worktree content against HEAD, so ordinary CRLF checkout
+conversion does not change source evidence. It checks selected archive hashes,
+archive manifest identity and npm lock consistency before reporting source evidence. It scans archive metadata without extracting, executing or
 fetching upstream content. The separate upstream evidence here is manually
 pinned, not fetched by the script. Missing caches or mismatches fail rather
 than inventing results. Treat graph inputs and selected lock/cache as evidence
