@@ -68,8 +68,8 @@ impl ProfileStorage {
         // of a renderer request does not admit a second worker before the first
         // operation finishes. No filesystem or SQLite I/O runs on the event loop.
         tauri::async_runtime::spawn_blocking(move || {
-            let permit = permit;
-            let mut state = permit
+            let worker = permit;
+            let mut state = worker
                 .0
                 .store
                 .lock()
