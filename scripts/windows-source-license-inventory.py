@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import tarfile
 import tomllib
 
@@ -20,6 +21,16 @@ def require(condition, message):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def tracked_bytes(repo, path):
+    """Use canonical Git bytes, rejecting worktree content changes."""
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args])
+    expected = git("rev-parse", f"HEAD:{path}").strip()
+    actual = git("hash-object", f"--path={path}", "--", path).strip()
+    require(actual == expected, f"Input differs from tracked source: {path}")
+    return git("show", f"HEAD:{path}")
 
 
 def key(package):
@@ -62,7 +73,7 @@ def inventory(repo, cache, metadata):
     rows = {}
     input_hashes = {}
     for lock in LOCKS:
-        b = (repo/lock).read_bytes()
+        b = tracked_bytes(repo, lock)
         input_hashes[lock] = digest(b)
         for pkg in tomllib.loads(b.decode())['package']:
             if 'source' not in pkg:
@@ -92,7 +103,7 @@ def inventory(repo, cache, metadata):
         require(ev['license'] or ev['license_file'], 'Missing crate license declaration')
         row.update(ev, archive_verified=True)
     npm_lock = 'desktop/package-lock.json'
-    b = (repo/npm_lock).read_bytes()
+    b = tracked_bytes(repo, npm_lock)
     input_hashes[npm_lock] = digest(b)
     installed = json.loads((repo/'desktop/node_modules/.package-lock.json').read_text(encoding='utf-8'))['packages']
     locked = json.loads(b)['packages']
@@ -115,7 +126,7 @@ def inventory(repo, cache, metadata):
         npm.append(row)
     assets = []
     for path in ('LICENSE','desktop/src-tauri/icons/icon.svg','desktop/src-tauri/icons/icon.ico'):
-        b = (repo/path).read_bytes()
+        b = tracked_bytes(repo, path)
         assets.append({'path':path,'size':len(b),'sha256':digest(b)})
     return {'scope':'source archive evidence only; not an artifact SBOM or approval',
             'inputs':input_hashes, 'rust': [rows[k] for k in sorted(rows)], 'npm':npm, 'project_assets':assets}

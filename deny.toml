@@ -1,0 +1,23 @@
+# Source-declaration review gate, not a redistribution approval. Keep the
+# applicable original notices and artifact obligations separately (#6/#22).
+[advisories]
+db-urls = ["https://github.com/RustSec/advisory-db"]
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+maximum-db-staleness = "P7D"
+
+[licenses]
+include-dev = true
+include-build = true
+# Recognized source declarations in the Windows graph; unknown declarations
+# fail. This does not select options or establish legal compatibility.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0", "MPL-2.0", "Unlicense", "Zlib", "0BSD", "CC0-1.0", "MIT-0"]
+
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

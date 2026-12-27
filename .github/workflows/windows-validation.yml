@@ -1,0 +1,74 @@
+name: Windows validation
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # Standard public-repository runner only; do not run if visibility changes.
+    if: github.event.repository.private == false
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    env:
+      EXPECTED_COMMIT: ${{ github.sha }}
+      RUSTUP_TOOLCHAIN: 1.97.1-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.6'
+      - name: Provision exact dependencies, security checks, offline build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Checked([string]$Tool, [string[]]$Arguments) {
+              & $Tool @Arguments
+              if ($LASTEXITCODE -ne 0) { throw "$Tool exited $LASTEXITCODE" }
+          }
+          if ((Invoke-Checked git @('rev-parse','HEAD')) -cne $env:EXPECTED_COMMIT) { throw 'Unexpected checkout' }
+          if (Invoke-Checked git @('status','--porcelain=v1','--untracked-files=all')) { throw 'Checkout is dirty' }
+          $validation = Join-Path $env:RUNNER_TEMP "chromaforge-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if (Test-Path -LiteralPath $validation) { throw 'Validation path exists' }
+          New-Item -ItemType Directory -Path $validation | Out-Null
+          $env:CARGO_HOME = Join-Path $validation 'cargo-home'
+          $env:CARGO_TARGET_DIR = Join-Path $validation 'target'
+          New-Item -ItemType Directory -Path $env:CARGO_HOME | Out-Null
+          Invoke-Checked rustup @('toolchain','install','1.97.1-x86_64-pc-windows-msvc','--profile','minimal','--component','rustfmt','--component','clippy')
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = Invoke-Checked $vswhere @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath')
+          if (-not $vs) { throw 'MSVC toolchain unavailable' }
+          Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          Write-Output "Windows runner: $env:ImageOS $env:ImageVersion; MSVC: $env:VCToolsVersion; SDK: $env:WindowsSDKVersion"
+          if ((Invoke-Checked node @('--version')) -ne 'v24.21.0' -or (Invoke-Checked npm.cmd @('--version')) -ne '11.19.0' -or (Invoke-Checked python @('--version')) -ne 'Python 3.14.6') { throw 'Unexpected reference tool versions' }
+          foreach ($manifest in @('Cargo.toml','desktop/src-tauri/Cargo.toml','platform/sqlite-profiles/Cargo.toml','platform/wallpaper-engine/Cargo.toml')) {
+              Invoke-Checked cargo @('fetch','--locked','--target','x86_64-pc-windows-msvc','--manifest-path',$manifest)
+          }
+          $user = Join-Path $validation 'npm-user.npmrc'
+          $global = Join-Path $validation 'npm-global.npmrc'
+          New-Item -ItemType File -Path $user | Out-Null
+          New-Item -ItemType File -Path $global | Out-Null
+          Push-Location -LiteralPath desktop
+          try {
+              Invoke-Checked npm.cmd @('ci','--ignore-scripts','--no-audit','--no-fund','--registry=https://registry.npmjs.org',"--cache=$validation\npm-cache","--userconfig=$user","--globalconfig=$global")
+          } finally { Pop-Location }
+          $scanners = Join-Path $validation 'scanners'
+          Invoke-Checked python @('scripts/get-security-scanners.py',$scanners)
+          ./scripts/invoke-security-gates.ps1 -ExpectedCommit $env:EXPECTED_COMMIT -ValidationRoot $validation -ScannerRoot $scanners
+          ./scripts/invoke-windows-validation.ps1 -ExpectedCommit $env:EXPECTED_COMMIT -ValidationRoot $validation -Bundle
