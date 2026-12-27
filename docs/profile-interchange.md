@@ -24,11 +24,9 @@ The complete allowed v1 document is a UTF-8 JSON object:
 - The [codec](../desktop/src-tauri/src/profile_interchange.rs) caps input and
   output at 65,536 UTF-8 bytes. The JSON parser retains its default recursion
   limit; the accepted shape is exactly root object -> mappings array -> scalar
-  mapping object. Unknown fields, positional arrays, commands, executable or
-  path references, malformed UTF-8, trailing data and invalid domain values
-  are refused before any storage access. Native command decoding does not
+  mapping object. Unknown fields, positional arrays, executable or path reference fields, malformed UTF-8, trailing data and invalid domain values are refused before any storage access. A valid user-entered profile name may resemble a command, URL or path; it is ordinary inert text, never interpreted, executed, or followed. Native command decoding does not
   control the framework's initial IPC JSON allocation.
-- Version 1 is the first published profile interchange schema. No earlier
+- Version 1 is the first implemented profile interchange schema. No earlier
   version has a released or approved format. Well-formed unsupported version
   values (including zero and future versions) are rejected, never silently
   adopted or inferred from the old colour preference. A future version must

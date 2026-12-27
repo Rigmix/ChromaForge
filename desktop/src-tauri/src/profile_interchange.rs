@@ -203,6 +203,8 @@ mod tests {
             &br#"{"schema_version":1,"name":"Desk","mappings":[],"wallpaper_path":"C:/external"}"#[..],
             &br#"{"schema_version":1,"name":"Desk","mappings":[{"adapter":"mock","device":"a","red":1,"green":0,"blue":0,"command":"anything"}]}"#[..],
             &br#"{"schema_version":1,"name":"Desk","mappings":[{"adapter":"mock","device":"a","red":256,"green":0,"blue":0}]}"#[..],
+            &br#"{"schema_version":1,"name":"Desk","mappings":[{"adapter":"mock","device":"a","red":1,"red":2,"green":0,"blue":0}]}"#[..],
+            &br#"{"schema_version":1,"name":"Desk","mappings":[{"adapter":"mock","device":"a","device":"a","red":1,"green":0,"blue":0}]}"#[..],
             &br#"{"schema_version":1,"name":"Desk","mappings":[]} trailing"#[..],
         ] { assert_eq!(decode(raw), Err(InterchangeError::InvalidDocument)); }
         for raw in [
@@ -213,13 +215,30 @@ mod tests {
     }
 
     #[test]
+    fn path_or_command_like_profile_names_remain_inert_text() {
+        for name in [
+            "C:/text.exe",
+            "cmd /c echo text",
+            "https://example.invalid/text",
+        ] {
+            let desired = ProfileDraft::new(ProfileName::parse(name).unwrap(), []).unwrap();
+            let document = encode(&desired).unwrap();
+            assert_eq!(decode(document.as_bytes()).unwrap(), desired);
+        }
+    }
+
+    #[test]
     fn worst_case_valid_profile_fits_cap_and_excess_input_fails() {
         let maximum = ProfileDraft::new(
             ProfileName::parse(&"\u{1f7e6}".repeat(80)).unwrap(),
             (0..256).map(|id| {
                 (
                     target(&"a".repeat(64), &format!("{}{:03}", "b".repeat(61), id)),
-                    color(),
+                    Rgb {
+                        red: 255,
+                        green: 255,
+                        blue: 255,
+                    },
                 )
             }),
         )
@@ -227,6 +246,11 @@ mod tests {
         let encoded = encode(&maximum).unwrap();
         assert!(encoded.len() <= MAX_DOCUMENT_BYTES);
         assert_eq!(decode(encoded.as_bytes()).unwrap(), maximum);
+        let mut exact_cap = encoded.into_bytes();
+        exact_cap.resize(MAX_DOCUMENT_BYTES, b' ');
+        assert_eq!(decode(&exact_cap).unwrap(), maximum);
+        exact_cap.push(b' ');
+        assert_eq!(decode(&exact_cap), Err(InterchangeError::TooLarge));
         assert_eq!(
             decode(&vec![b' '; MAX_DOCUMENT_BYTES + 1]),
             Err(InterchangeError::TooLarge)
