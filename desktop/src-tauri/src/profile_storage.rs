@@ -43,6 +43,16 @@ impl ProfileStorage {
         Self::new(Store::Failed(ProfileRepositoryError::Storage))
     }
 
+    #[cfg(all(test, feature = "mock-ipc-tests"))]
+    pub(crate) fn close_fixture(&self) {
+        // MockRuntime may retain a manager/state reference after its App handle
+        // drops. Dispose the test database explicitly, without resetting or
+        // deleting data, before the fixture attempts to remove its own directory.
+        assert!(!self.0.busy.load(Ordering::Acquire));
+        let mut state = self.0.store.try_lock().expect("idle disposable fixture");
+        *state = Store::Failed(ProfileRepositoryError::Storage);
+    }
+
     fn new(store: Store) -> Self {
         Self(Arc::new(Inner {
             store: Mutex::new(store),
@@ -219,12 +229,15 @@ fn ensure_directory(path: &Path) -> Result<(), ProfileRepositoryError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(Storage),
     }
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
         builder.mode(0o700);
-    }
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = fs::DirBuilder::new();
     // Windows inherits the OS per-user LocalAppData permissions. Do not repair
     // or change ACLs on any existing directory.
     match builder.create(path) {

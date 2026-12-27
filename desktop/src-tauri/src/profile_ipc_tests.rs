@@ -39,10 +39,29 @@ impl DisposableProfileRoot {
             }
         }
     }
-    fn app(&self) -> tauri::App<MockRuntime> {
-        app_with_storage(super::profile_storage::ProfileStorage::at_app_local_data(
-            &self.0,
-        ))
+    fn app(&self) -> ProfileFixtureApp {
+        let storage = super::profile_storage::ProfileStorage::at_app_local_data(&self.0);
+        ProfileFixtureApp {
+            app: app_with_storage(storage.clone()),
+            storage,
+        }
+    }
+}
+// A Tauri mock manager can outlive the local App value. Ensure the fixture
+// closes its database connection explicitly before its root guard removes files.
+struct ProfileFixtureApp {
+    app: tauri::App<MockRuntime>,
+    storage: super::profile_storage::ProfileStorage,
+}
+impl std::ops::Deref for ProfileFixtureApp {
+    type Target = tauri::App<MockRuntime>;
+    fn deref(&self) -> &Self::Target {
+        &self.app
+    }
+}
+impl Drop for ProfileFixtureApp {
+    fn drop(&mut self) {
+        self.storage.close_fixture();
     }
 }
 impl Drop for DisposableProfileRoot {
@@ -156,7 +175,7 @@ fn profile_ipc_refuses_unknown_fields_malformed_ids_and_unauthorised_origins() {
     let root = DisposableProfileRoot::new();
     let app = root.app();
     let main = app.get_webview_window("main").unwrap();
-    let secondary = WebviewWindowBuilder::new(&app, "secondary", Default::default())
+    let secondary = WebviewWindowBuilder::new(&*app, "secondary", Default::default())
         .build()
         .unwrap();
     for (command, body) in [

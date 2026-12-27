@@ -48,7 +48,7 @@ Unknown DTO fields, duplicate targets, invalid IDs/names/channels, stale revisio
 invalid page sizes and unsupported schema are refused. Returned records contain
 only IDs, revision, name and desired mappings. Repository/domain errors use typed codes without raw database paths or SQL messages; framework ACL or DTO decoding rejects remain framework errors. The IPC transport still parses its JSON
 body before command decoding, and same-account compromise is outside the OS
-boundary. Mock IPC tests cover authorised CRUD/reopen, stale revision, invalid
+boundary. Mock IPC tests explicitly close the disposable storage state between mock app instances because the framework mock manager may retain state after dropping its App handle. These tests cover authorised CRUD/reopen, stale revision, invalid
 inputs, transient first-open busy/retry, cancellation admission, denied remote/secondary-window calls and refusal of corrupt, linked or obstructed stores. Windows link tests require existing ordinary-user junction and symlink privileges (no settings changed); failure to provision the fixture blocks validation rather than skipping. No test creates the real application storage directory or calls a hardware device.
 
 ## Dependency decision and validation
