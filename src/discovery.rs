@@ -178,6 +178,11 @@ impl DeviceCatalog {
         self.update_state(adapter, ConnectionState::Reconnecting);
     }
 
+    /// Invalidate current capability evidence without asserting physical absence.
+    pub(crate) fn mark_unconfirmed(&mut self, adapter: &AdapterId) {
+        self.update_state(adapter, ConnectionState::Unconfirmed);
+    }
+
     /// Release a tracked disconnected identity; groups are not rewritten.
     pub fn forget_disconnected(&mut self, id: &QualifiedDeviceId) -> bool {
         if self
