@@ -393,17 +393,157 @@ fn foreign_unversioned_future_and_corrupt_databases_are_refused_without_reset() 
 }
 
 #[test]
+fn sqlite_name_constraints_match_domain_controls_and_whitespace() {
+    let fixture = Fixture::new();
+    let path = fixture.path("profiles.db");
+    let mut repo = SqliteProfiles::open(&path).unwrap();
+    let original = repo.create(&desired("Original", [])).unwrap();
+    // An ordinary SQLite connection (no application functions registered) must
+    // enforce the same rule for INSERT and UPDATE. Exercise every scalar that
+    // Rust currently calls whitespace/control, in edge and interior positions.
+    let raw = Connection::open(&path).unwrap();
+    raw.pragma_update(None, "trusted_schema", false).unwrap();
+    let mut examples = vec![
+        String::new(),
+        "🍃".repeat(80),
+        "🍃".repeat(81),
+        "Café 東京".to_owned(),
+        "A\u{fffd}B".to_owned(),
+        "A\u{10ffff}B".to_owned(),
+        "A\u{200b}B".to_owned(),
+    ];
+    for scalar in (0..=0x10ffff).filter_map(char::from_u32) {
+        if scalar.is_control() || scalar.is_whitespace() {
+            examples.extend([
+                format!("{scalar}A"),
+                format!("A{scalar}"),
+                format!("A{scalar}B"),
+            ]);
+        }
+    }
+    for given in examples {
+        let valid = ProfileName::parse(&given).is_ok();
+        assert_eq!(
+            raw.execute(
+                "INSERT INTO profiles(name,revision) VALUES (?1,1)",
+                [&given]
+            )
+            .is_ok(),
+            valid,
+            "INSERT parity for {given:?}"
+        );
+        if valid {
+            raw.execute("DELETE FROM profiles WHERE name=?1", [&given])
+                .unwrap();
+        }
+        assert_eq!(
+            raw.execute(
+                "UPDATE profiles SET name=?1 WHERE id=?2",
+                params![&given, original.id().get()]
+            )
+            .is_ok(),
+            valid,
+            "UPDATE parity for {given:?}"
+        );
+        if valid {
+            assert_eq!(
+                repo.get(original.id()).unwrap().desired().name().as_str(),
+                given
+            );
+            raw.execute(
+                "UPDATE profiles SET name='Original' WHERE id=?1",
+                [original.id().get()],
+            )
+            .unwrap();
+        } else {
+            assert_eq!(repo.get(original.id()).unwrap(), original);
+        }
+    }
+    drop(raw);
+    drop(repo);
+    assert_eq!(
+        SqliteProfiles::open(&path)
+            .unwrap()
+            .get(original.id())
+            .unwrap(),
+        original
+    );
+}
+
+#[test]
+fn sqlite_refuses_malformed_text_even_through_raw_blob_to_text_cast() {
+    let fixture = Fixture::new();
+    let path = fixture.path("profiles.db");
+    let mut repo = SqliteProfiles::open(&path).unwrap();
+    let original = repo.create(&desired("Original", [])).unwrap();
+    let raw = Connection::open(&path).unwrap();
+    raw.pragma_update(None, "trusted_schema", false).unwrap();
+    for bytes in [
+        &b"\xff"[..],
+        &b"A\x80B"[..],
+        &b"\xc0\x80"[..],
+        &b"\xed\xa0\x80"[..],
+        &b"\xf4\x90\x80\x80"[..],
+        &b"\xe2\x82"[..],
+        &b"A\x00B"[..],
+    ] {
+        assert!(
+            raw.execute(
+                "INSERT INTO profiles(name,revision) VALUES (CAST(?1 AS TEXT),1)",
+                [bytes]
+            )
+            .is_err()
+        );
+        assert!(
+            raw.execute(
+                "UPDATE profiles SET name=CAST(?1 AS TEXT) WHERE id=?2",
+                params![bytes, original.id().get()]
+            )
+            .is_err()
+        );
+        assert_eq!(repo.get(original.id()).unwrap(), original);
+    }
+    assert_eq!(repo.list(None, 100).unwrap(), [original]);
+}
+
+#[test]
+fn refuses_non_utf8_database_without_adoption_or_reset() {
+    let fixture = Fixture::new();
+    let path = fixture.path("utf16.db");
+    let raw = Connection::open(&path).unwrap();
+    raw.pragma_update(None, "encoding", "UTF-16le").unwrap();
+    // Write then remove a temporary schema object so the UTF-16 header exists
+    // without persistent user objects. It must not be changed to UTF-8 on open.
+    raw.execute_batch("CREATE TABLE fixture(x); DROP TABLE fixture;")
+        .unwrap();
+    drop(raw);
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        SqliteProfiles::open(&path),
+        Err(Error::UnsupportedSchema)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn read_revalidates_domain_names_instead_of_trusting_sqlite_rows() {
     let fixture = Fixture::new();
     let path = fixture.path("profiles.db");
     let mut repo = SqliteProfiles::open(&path).unwrap();
     let created = repo.create(&desired("Valid", [])).unwrap();
-    // SQLite's shape check deliberately does not implement Unicode control/trim rules.
+    // Deliberately corrupt a disposable fixture by disabling checks. Normal SQL
+    // writes reject this valid-UTF-8 but domain-invalid name (tested separately).
+    repo.connection
+        .pragma_update(None, "ignore_check_constraints", true)
+        .unwrap();
     repo.connection
         .execute(
             "UPDATE profiles SET name=?1 WHERE id=?2",
             params!["x\ny", created.id().get()],
         )
+        .unwrap();
+    repo.connection
+        .pragma_update(None, "ignore_check_constraints", false)
         .unwrap();
     assert_eq!(ProfileName::parse("x\ny"), Err(InvalidProfile::InvalidName));
     assert_eq!(repo.get(created.id()), Err(Error::InvalidData));

@@ -13,6 +13,14 @@ pub(crate) fn initialise(connection: &mut Connection, initial_sql: &str) -> Resu
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
+    // The byte cap and scalar round-trip checks are specified for UTF-8 databases.
+    // Never adopt a caller-supplied database with another text encoding.
+    let encoding: String = tx
+        .pragma_query_value(None, "encoding", |row| row.get(0))
+        .map_err(storage_error)?;
+    if encoding != "UTF-8" {
+        return Err(Error::UnsupportedSchema);
+    }
     let application: i64 = tx
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .map_err(storage_error)?;
