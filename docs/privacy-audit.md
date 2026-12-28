@@ -65,3 +65,24 @@ prospective transient data are held only during a trusted controlled session:
 Only synthetic test peers and data are used now. No display of raw identity
 metadata, external diagnostics, production device operation or secure-erasure
 guarantee is introduced.
+## Central RGB manager (no new device or process access)
+
+The [manager](adr-0003-rgb-backend-ownership.md) has only native transient
+verified application identities/aliases, capability and intent/source
+state, backend preference and bounded cooldown/conflict/lease state.
+These support exclusive arbitration and safe recovery, not device tracking,
+diagnostics or physical observation. The manager has no serial/path/process
+collection, export, storage, IPC or remote recipient. Data remain in local
+memory for the native manager lifetime; real external custody must be
+persisted separately by a reviewed provider with its own retention and
+cleanup controls. The default real provider has no issuer, and only
+synthetic providers are exercised. Future external conflict detection
+requires a scoped opt-in purpose and privacy/security review before accessing
+application or process information; do not infer consent from priority
+settings or a profile.
+
+The private CFB1 codec/client does not collect identifiers from devices,
+launch or enumerate processes, access a native pipe, or transmit
+telemetry. Its fake peers and test identifier/tag values are synthetic;
+future real trusted peer binding and durable custody records need
+privacy review before activation.

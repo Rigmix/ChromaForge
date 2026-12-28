@@ -1,0 +1,306 @@
+use super::*;
+use crate::lighting::manager::{
+    IntentSource, LightingManager, ManagerOutcome, ManagerRefusal, PhysicalKey,
+};
+use crate::{
+    DeviceId,
+    discovery::{AdapterId, DeviceCapabilities, StaticColor},
+};
+use std::sync::{Arc, Mutex};
+
+const EPOCH: [u8; 16] = [1; 16];
+const TAG: [u8; 16] = [2; 16];
+
+#[derive(Default)]
+struct Fixture {
+    commands: Vec<u16>,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    read_offset: usize,
+    current: bool,
+    reconciled: bool,
+    lose_reply: bool,
+    wrong_header: bool,
+    refuse_journal: bool,
+    uncertain_acquire: bool,
+    invalid_interval: bool,
+    cancel_partial_apply: bool,
+}
+
+struct FakeIssuer(Arc<Mutex<Fixture>>);
+impl Issuer for FakeIssuer {
+    fn reserve(
+        &mut self,
+        binding: &VerifiedAlias,
+        _: &AtomicBool,
+        _: Instant,
+    ) -> Result<ReservedPeer, BackendRefusal> {
+        self.0.lock().unwrap().current = true;
+        Ok(ReservedPeer {
+            alias: binding.alias.clone(),
+            physical: binding.physical.clone(),
+            epoch: EPOCH,
+            tag: TAG,
+            min_interval: Duration::from_millis(150),
+            peer: Box::new(FakePeer(self.0.clone())),
+        })
+    }
+}
+struct FakePeer(Arc<Mutex<Fixture>>);
+impl Peer for FakePeer {
+    fn current(&self) -> bool {
+        self.0.lock().unwrap().current
+    }
+    fn before_command(&mut self, _: Instant) -> bool {
+        true
+    }
+    fn write(&mut self, bytes: &[u8], cancel: &AtomicBool, _: Instant) -> Result<usize, ()> {
+        let n = bytes.len().min(3);
+        let mut f = self.0.lock().unwrap();
+        f.input.extend_from_slice(&bytes[..n]);
+        if f.cancel_partial_apply
+            && f.input.len() >= 8
+            && u16::from_le_bytes(f.input[6..8].try_into().unwrap()) == 3
+        {
+            cancel.store(true, Ordering::Release);
+        }
+        if f.input.len() < HEADER_BYTES
+            || f.input.len()
+                < HEADER_BYTES + u32::from_le_bytes(f.input[8..12].try_into().unwrap()) as usize
+        {
+            return Ok(n);
+        }
+        let op = u16::from_le_bytes(f.input[6..8].try_into().unwrap());
+        f.commands.push(op);
+        let mut header = f.input[..HEADER_BYTES].to_vec();
+        header[6..8].copy_from_slice(&(op | 0x8000).to_le_bytes());
+        header[8..12].copy_from_slice(&40u32.to_le_bytes());
+        let (state, evidence, reason) = match op {
+            1 => (0, 0, 0),
+            2 if f.uncertain_acquire => (4, 4, 9),
+            2 => (2, 2, 0),
+            3 => (2, 5, 0),
+            4 => (2, 0, 0),
+            _ => panic!("unexpected command"),
+        };
+        let interval: u32 = if state == 0 {
+            0
+        } else if f.invalid_interval {
+            100
+        } else {
+            150
+        };
+        if op == 3 && f.wrong_header {
+            header[0] = 0;
+        }
+        f.output = header;
+        f.output.extend(EPOCH);
+        f.output.extend([state, evidence]);
+        f.output.extend(u16::to_le_bytes(reason));
+        f.output.extend(interval.to_le_bytes());
+        f.output.extend(if state == 0 { [0; 16] } else { TAG });
+        f.input.clear();
+        f.read_offset = 0;
+        Ok(n)
+    }
+    fn read(&mut self, bytes: &mut [u8], _: &AtomicBool, _: Instant) -> Result<usize, ()> {
+        let mut f = self.0.lock().unwrap();
+        if f.commands.last() == Some(&3) && f.lose_reply {
+            return Err(());
+        }
+        let n = bytes.len().min(3).min(f.output.len() - f.read_offset);
+        bytes[..n].copy_from_slice(&f.output[f.read_offset..f.read_offset + n]);
+        f.read_offset += n;
+        Ok(n)
+    }
+    fn record_reply(&mut self, _: Reply, _: Instant) -> bool {
+        let f = self.0.lock().unwrap();
+        !(f.commands.last() == Some(&3) && f.refuse_journal)
+    }
+    fn relinquish_if_independently_reconciled(&mut self) -> bool {
+        self.0.lock().unwrap().reconciled
+    }
+}
+
+fn configured() -> (
+    LightingManager,
+    QualifiedDeviceId,
+    PhysicalKey,
+    Arc<Mutex<Fixture>>,
+) {
+    let mut manager = LightingManager::default();
+    let adapter = AdapterId::parse("openrgb").unwrap();
+    let alias = QualifiedDeviceId::new(adapter.clone(), DeviceId::parse("fixture").unwrap());
+    let physical = PhysicalKey::parse("fixture").unwrap();
+    manager
+        .register_verified_alias(VerifiedAlias {
+            alias: alias.clone(),
+            physical: physical.clone(),
+            capabilities: DeviceCapabilities::without_zones(StaticColor::Supported),
+        })
+        .unwrap();
+    let f = Arc::new(Mutex::new(Fixture::default()));
+    manager.backends.get_mut(&adapter).unwrap().provider = Box::new(BrokerProvider {
+        issuer: Some(Box::new(FakeIssuer(f.clone()))),
+    });
+    (manager, alias, physical, f)
+}
+
+fn apply(
+    manager: &mut LightingManager,
+    alias: &QualifiedDeviceId,
+    base: Instant,
+) -> ManagerOutcome {
+    manager
+        .apply_with_clock(
+            alias,
+            IntentSource::Manual,
+            Rgb {
+                red: 1,
+                green: 2,
+                blue: 3,
+            },
+            &AtomicBool::new(false),
+            || base + Duration::from_secs(1),
+        )
+        .outcome
+}
+
+#[test]
+fn broker_client_manager_fragmented_wire_acknowledgement_is_not_observation() {
+    let (mut manager, alias, physical, f) = configured();
+    let base = Instant::now();
+    manager
+        .acquire_with_clock(
+            &alias,
+            IntentSource::Manual,
+            &AtomicBool::new(false),
+            || base,
+        )
+        .unwrap();
+    assert_eq!(
+        apply(&mut manager, &alias, base),
+        ManagerOutcome::BackendInvoked(BackendEvidence::Acknowledged {
+            observation: Observation::Unknown
+        })
+    );
+    assert_eq!(f.lock().unwrap().commands, [1, 2, 4, 3]);
+    assert_eq!(
+        manager.release(&physical),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    f.lock().unwrap().reconciled = true;
+    manager.release(&physical).unwrap();
+    assert_eq!(f.lock().unwrap().commands, [1, 2, 4, 3]); // No automatic handback.
+}
+
+#[test]
+fn broker_client_unknown_bad_header_and_failed_journal_never_retry() {
+    for case in 0..3 {
+        let (mut manager, alias, physical, f) = configured();
+        let base = Instant::now();
+        manager
+            .acquire_with_clock(
+                &alias,
+                IntentSource::Manual,
+                &AtomicBool::new(false),
+                || base,
+            )
+            .unwrap();
+        {
+            let mut state = f.lock().unwrap();
+            match case {
+                0 => state.lose_reply = true,
+                1 => state.wrong_header = true,
+                _ => state.refuse_journal = true,
+            }
+        }
+        assert_eq!(
+            apply(&mut manager, &alias, base),
+            ManagerOutcome::BackendInvoked(BackendEvidence::Uncertain)
+        );
+        assert_eq!(
+            apply(&mut manager, &alias, base),
+            ManagerOutcome::NotDispatched(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(
+            manager.release(&physical),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(f.lock().unwrap().commands, [1, 2, 4, 3]);
+    }
+}
+
+#[test]
+fn broker_client_uncertain_acquisition_or_lower_rate_retains_custody() {
+    for lower in [false, true] {
+        let (mut manager, alias, physical, f) = configured();
+        {
+            let mut state = f.lock().unwrap();
+            state.uncertain_acquire = !lower;
+            state.invalid_interval = lower;
+        }
+        assert_eq!(
+            manager.acquire(&alias, IntentSource::Manual, &AtomicBool::new(false)),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(
+            manager.release(&physical),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(f.lock().unwrap().commands, [1, 2]);
+    }
+}
+
+#[test]
+fn broker_client_authority_loss_before_dispatch_is_not_replayed() {
+    let (mut manager, alias, physical, f) = configured();
+    let base = Instant::now();
+    manager
+        .acquire_with_clock(
+            &alias,
+            IntentSource::Manual,
+            &AtomicBool::new(false),
+            || base,
+        )
+        .unwrap();
+    f.lock().unwrap().current = false;
+    assert_eq!(
+        apply(&mut manager, &alias, base),
+        ManagerOutcome::NotDispatched(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(
+        manager.release(&physical),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(f.lock().unwrap().commands, [1, 2]);
+}
+
+#[test]
+fn broker_client_mid_frame_cancellation_retains_custody() {
+    let (mut manager, alias, physical, f) = configured();
+    let base = Instant::now();
+    manager
+        .acquire_with_clock(
+            &alias,
+            IntentSource::Manual,
+            &AtomicBool::new(false),
+            || base,
+        )
+        .unwrap();
+    f.lock().unwrap().cancel_partial_apply = true;
+    assert_eq!(
+        apply(&mut manager, &alias, base),
+        ManagerOutcome::BackendInvoked(BackendEvidence::Uncertain)
+    );
+    assert_eq!(
+        apply(&mut manager, &alias, base),
+        ManagerOutcome::NotDispatched(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(
+        manager.release(&physical),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(f.lock().unwrap().commands, [1, 2, 4]);
+    assert_eq!(f.lock().unwrap().input.len(), 9);
+}

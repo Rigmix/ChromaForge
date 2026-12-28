@@ -287,3 +287,33 @@ expiry/revocation, partial and unacknowledged
 submission, explicit server rejection, cancellation and retention of
 quarantine on failure/drop. No external authority provider, real SDK
 process, existing RGB software or device was contacted.
+
+## Central manager and backend arbitration
+
+The owner selected OpenRGB as the principal hardware backend with optional
+future independently licensed adapters. See
+[ADR 0003](adr-0003-rgb-backend-ownership.md) for the architecture decision
+and hardware authority gate. The compiled
+[LightingManager](../src/lighting/manager.rs) now owns canonical verified
+alias mapping, explicit backend preference and native intent priority,
+one retained session per physical key, bounded acquisition/cancellation,
+per-key rate and conflict/quarantine state, and trusted handoff/rebinding.
+It preserves desired adapter-qualified mappings and never switches backend
+or replays settings implicitly. Negative conflict evidence latches until
+trusted current-epoch resolution, and an ambiguous/mismatched binding
+invalidates affected aliases instead of reusing them silently. The default
+OpenRGB provider cannot acquire a real lease; no other product providers,
+IPC, startup, process access or physical control are introduced. This
+manager is an independent software slice, not proof of actual exclusive
+hardware access. The owner requires #9 to remain open pending the real
+authority integration and approved #21 physical evidence.
+
+The private compiled [CFB1 provider/client](../src/lighting/manager/broker.rs)
+exercises that manager route with a deterministic in-memory broker peer.
+The default provider has no issuer. The codec uses fixed-length response
+buffers, exact state, epoch and sequence correlation, bounded partial
+I/O and no retry on invalid or uncertain exchange. Durable custody and
+authenticated peer/target binding must be supplied by a reviewed native
+issuer, not caller configuration. There is deliberately no actual
+transport/process or automatic keepalive/handback route, and no physical
+observation claim. See ADR 0003 for the remaining gates.

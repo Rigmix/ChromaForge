@@ -3,6 +3,8 @@
 //! This policy is exercised against simulated and fake adapters only. Discovery
 //! reports are capability evidence, not permission to control a physical device.
 
+pub mod manager;
+
 use crate::discovery::{
     AdapterId, ConnectionState, DeviceCatalog, DiscoveryFailure, DiscoveryPort, QualifiedDeviceId,
     StaticColor,
