@@ -22,3 +22,30 @@ The app has no user account, identifier enrolment, telemetry, crash upload, capt
 ## Optional standalone Wallpaper Engine adapter
 
 The adapter in [Wallpaper Engine integration](wallpaper-engine-adapter.md) is not connected to the desktop IPC or startup. Its prospective local temporary data (approved paths, one selected process and one retained one-shot media file handle/identity until consumption or cancellation, and two transient SID equality values) and controls are documented there. No process enumeration, retained history, raw wallpaper reads, logs, network transfer or persisted paths are implemented. An independently reviewed consent/permission surface remains required before enabling it in the desktop.
+## Native SQLite profile storage
+
+The [local profile-storage adapter](local-profile-storage.md) is connected to versioned native profile commands, but not existing WebView preferences or visible profile screens. It opens on the first profile command, not on application startup. Its app-controlled data and controls are:
+
+| Data | Purpose | Storage | Retention | User control |
+| --- | --- | --- | --- | --- |
+| Named profile, repository-assigned ID and revision | Store and edit intended configuration; distinguish concurrent versions. User-entered names may identify a person if the user chooses one. | Local SQLite only, in a fixed native Tauri app-local profiles subdirectory; tests use disposable files. | Until edited or logically deleted, no automatic expiry. | Versioned local main-window commands support create, get/list, edit, duplicate and delete; Visible UI is not implemented; separate versioned interchange commands support preview/import and export of desired data only. |
+| Stable application adapter/device mappings and desired RGB | Remember intended per-target settings, without recording a physical result. | SQLite profile mappings; no vendor serial, transient SDK ID or raw diagnostic, no observation or acknowledgement. | Until changed or the owning profile is logically deleted (mapping rows cascade). | Validated mappings can be replaced/removed through edit; deleting the profile removes its active mappings. No actual device operation takes place. |
+
+No network recipient, external processor or app-managed backup is introduced.
+The adapter itself does not emit diagnostic payloads or paths. OS account permissions must protect the native local data directory. UI file-selection controls (#17), OS backup policy, residual SQLite
+pages/journals and any secure-erasure requirements need separate release review.
+Logical SQL deletion is not evidence of physical erasure.
+
+## Local profile interchange
+
+The [native interchange contract](profile-interchange.md) adds bounded local
+JSON preview, explicit import and revision-checked export. Native preview does
+not open the database. Only an explicit import creates a desired profile; it
+never overwrites a same-named record or applies lighting. Export text contains
+desired names, adapter/device mappings and RGB only, without IDs, revisions,
+paths or observed values. The native process opens no selected file and sends
+no data outside local IPC. Later visible file selection/save controls (#17)
+must remain user-mediated and preserve this boundary. Exported copies are
+independent of application retention and may contain user-entered names; users
+must choose where to save and how to manage those copies. No secure-erasure or
+third-party artifact claim is made.

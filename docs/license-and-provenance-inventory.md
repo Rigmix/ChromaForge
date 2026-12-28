@@ -2,6 +2,8 @@
 
 Status: evidence only for [issue #6](https://github.com/Rigmix/ChromaForge/issues/6). No ChromaForge license or notices policy has been adopted by this document. It does not grant permission to redistribute an asset, approve a dependency, or authorize a release.
 
+The later [Windows source obligation inventory](windows-source-license-inventory.md) records the verified target-specific locked archives and exceptions. This preliminary evidence remains historical.
+
 ## Project owner decision
 
 The historical inventory source baseline `01dc522d0631abb909c1b703b1a31cefc8df284d9fe29019d473e7a4fcc42a4a` had neither a root `LICENSE` nor a root `NOTICE`. Main `c6230104d4b67c6dc0dd1ff53c140b49a5c2ac8ad3c4ca46b5cc74a1f3a2e772` incorporated the owner's Apache-2.0 selection for original project source and documentation via [PR #28](https://github.com/Rigmix/ChromaForge/pull/28). That pinned main has a root `LICENSE` but no root `NOTICE`; this inventory does not generate a notice file. See the [license scope](third-party-notices-policy.md) for exclusions. A public GitHub repository does not by itself grant a general open-source redistribution license; see [GitHub's licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).

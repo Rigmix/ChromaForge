@@ -33,5 +33,7 @@ Before distributing any artifact:
    terms for any such inclusion.
 
 The preliminary [dependency and asset inventory](https://github.com/Rigmix/ChromaForge/pull/26)
-is tracked separately. The owner decision and this policy do not establish
-a complete license inventory, legal compatibility or clearance to release.
+is tracked separately. The [Windows source obligation inventory](windows-source-license-inventory.md)
+records exact target-selected source-package evidence and unresolved conditions.
+The owner decision, inventory and this policy do not establish artifact-specific
+legal compatibility or clearance to release.

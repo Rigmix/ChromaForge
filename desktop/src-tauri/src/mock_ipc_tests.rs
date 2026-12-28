@@ -6,7 +6,7 @@ use tauri::{
     webview::InvokeRequest,
 };
 
-const LOCAL: &str = "http://tauri.localhost/";
+pub(super) const LOCAL: &str = "http://tauri.localhost/";
 const COLOR: &str = r#"{"target":"desk-strip","color":{"red":54,"green":137,"blue":255}}"#;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -30,7 +30,7 @@ struct Device {
     static_color: bool,
 }
 
-fn request(
+pub(super) fn request(
     window: &WebviewWindow<MockRuntime>,
     cmd: &str,
     url: &str,
@@ -52,7 +52,14 @@ fn request(
 }
 
 fn app() -> tauri::App<MockRuntime> {
+    app_with_storage(super::profile_storage::ProfileStorage::unavailable())
+}
+
+pub(super) fn app_with_storage(
+    storage: super::profile_storage::ProfileStorage,
+) -> tauri::App<MockRuntime> {
     let app = super::configure(mock_builder())
+        .manage(storage)
         .build(tauri::generate_context!())
         .expect("mock runtime with application context and ACL");
     let main = app

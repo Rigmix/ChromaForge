@@ -1,0 +1,7 @@
+{
+  "identifier": "profile-storage",
+  "description": "Allow only the local main window to manage named desired profiles; no lighting or filesystem commands.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-profile-create-v1", "allow-profile-get-v1", "allow-profile-list-v1", "allow-profile-edit-v1", "allow-profile-duplicate-v1", "allow-profile-delete-v1"]
+}
