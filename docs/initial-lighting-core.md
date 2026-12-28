@@ -14,4 +14,6 @@ Run cargo test --offline from the worktree. The tests exercise discovery, static
 - Make the first desktop flow mock-only: show capabilities, select a color, report operation outcome, and persist the desired configuration separately. Do not initialize external services by default.
 - Put any future OpenRGB or Wallpaper Engine access behind explicit user controls and isolated ports. Real integration tests remain separate and opt-in.
 
-The [bounded lighting operation policy](bounded-lighting-operations.md) adds a separate, mock-verified core dispatch path for #9; no production composition or hardware mutation is enabled.
+The [bounded lighting operation policy](bounded-lighting-operations.md) adds a separate, mock-verified core dispatch path for #9. The compiled controlled
+SDK facade also defaults to disabled and has no production authority issuer.
+No desktop composition or hardware mutation is enabled.

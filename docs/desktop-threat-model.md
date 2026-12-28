@@ -64,3 +64,28 @@ presence/permission is not inferred. No hardware, external integration,
 network recipient or filesystem permission is introduced. Visible, user-selected
 local input/save controls are planned in #17; the native JSON IPC does not itself
 prove a user file-picker gesture.
+
+## Controlled OpenRGB SDK boundary (disabled)
+
+The [compiled controlled SDK path](bounded-lighting-operations.md) does not
+extend renderer permissions, connect on startup, start software or enable
+physical control. Discovery metadata and the stock SDK loopback process
+remain untrusted. A separately reviewed authority is required to mint the
+non-cloneable verified binding and hold exclusive custody over an actual
+canonical target, server generation and attested socket. There is deliberately
+no production issuer or renderer-callable arming route. Tests use synthetic
+authority and a test-owned ephemeral peer only.
+
+The operation revalidates the exact approved inventory and immutable
+descriptor on the same connection, rejects unsupported mode/layout/policy,
+bounds command and response size, checks authority/cancellation during I/O,
+serializes locally and charges approved SDK-submit cooldowns. A provider must
+reserve unresolved custody before mutation and persist it independently of
+client death. ACK does not prove physical observation or completion, and
+uncertain/rejected/expired/revoked sessions cannot be automatically replayed or
+handed off. The local object does not prevent independent vendor/SDK writers.
+A real authority capable of authenticating the peer and proving exclusive
+ownership, quiescence and proper device limits must be implemented and
+reviewed before native activation; #21 remains the separate controlled
+physical validation and authorization boundary. No external RGB service or
+hardware was exercised.

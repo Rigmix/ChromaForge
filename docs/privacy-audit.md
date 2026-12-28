@@ -49,3 +49,19 @@ must remain user-mediated and preserve this boundary. Exported copies are
 independent of application retention and may contain user-entered names; users
 must choose where to save and how to manage those copies. No secure-erasure or
 third-party artifact claim is made.
+
+## Optional controlled OpenRGB adapter (disabled)
+
+The [bounded control facade](bounded-lighting-operations.md) is not connected
+to desktop IPC or startup, and cannot be armed without a sealed external
+authority which is not yet implemented for production. The following
+prospective transient data are held only during a trusted controlled session:
+
+| Data | Purpose | Storage | Retention | User control |
+| --- | --- | --- | --- | --- |
+| Canonical qualified target, transient SDK ID and exact approved descriptor (including server-reported identity/location/config metadata; only global color values normalized) | Prevent silent target/mode/layout drift across operations on an attested socket. | Private native memory; no Debug/serialization, logs, profile persistence or upload. | Controlled session lifetime, retained during quarantine until safe release; process exit also destroys the local object, not proof of secure erasure or external lease release. | No production authority or UI permission surface exists. An explicit trusted authority and controlled release are required before activation. |
+| Approved rate/channel/brightness/LED bounds, custody state and per-target cooldown | Enforce bounded admission and prevent premature ownership handoff/replay. | Private native memory; no application data persistence or history log. The future external provider must independently maintain fail-closed custody/cooldown and define its own retention. | Active lease and bounded cooldown window; quarantined leases retained until independent release confirmation. | Application may stop without retry; only the trusted provider may attest safe release. Explicit consent/revocation and provider retention/cleanup must be reviewed before enabling. |
+
+Only synthetic test peers and data are used now. No display of raw identity
+metadata, external diagnostics, production device operation or secure-erasure
+guarantee is introduced.

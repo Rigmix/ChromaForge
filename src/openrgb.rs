@@ -1,5 +1,6 @@
-//! Opt-in discovery through the published OpenRGB 1.1 SDK v6 read-only commands.
+//! OpenRGB 1.1 SDK v6 framing, read-only discovery and separately gated control.
 
+pub mod control;
 mod description;
 
 use crate::discovery::StaticColor;
@@ -217,6 +218,33 @@ struct Frame {
     payload: Vec<u8>,
 }
 
+#[derive(Clone, Copy)]
+enum NoticePolicy {
+    Discovery,
+    Controlled { controller_id: u32, led_count: u16 },
+}
+
+impl NoticePolicy {
+    fn signal(self, frame: &Frame) -> Result<(), DiscoveryError> {
+        if let Self::Controlled { controller_id, .. } = self
+            && frame.id != controller_id
+        {
+            return Err(DiscoveryError::InventoryChanged);
+        }
+        description::signal_update(&frame.payload)?;
+        if let Self::Controlled { led_count, .. } = self
+            && frame.payload.get(8..10) != Some(led_count.to_le_bytes().as_slice())
+        {
+            return Err(DiscoveryError::InventoryChanged);
+        }
+        Ok(())
+    }
+
+    fn accepts_server_name(self, request: Request) -> bool {
+        matches!(self, Self::Discovery) || matches!(request, Request::Version)
+    }
+}
+
 struct Session<'a, W, C> {
     wire: &'a mut W,
     now: C,
@@ -300,6 +328,14 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
     }
 
     fn request(&mut self, request: Request) -> Result<Vec<u8>, DiscoveryError> {
+        self.request_with_policy(request, NoticePolicy::Discovery)
+    }
+
+    fn request_with_policy(
+        &mut self,
+        request: Request,
+        policy: NoticePolicy,
+    ) -> Result<Vec<u8>, DiscoveryError> {
         self.send(request)?;
         let mut data = None;
         // The release_1.1 server ACKs all three requests, including the empty List.
@@ -307,7 +343,7 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
         loop {
             let frame = self.frame()?;
             match frame.opcode {
-                SERVER_NAME if frame.id == 0 => {
+                SERVER_NAME if frame.id == 0 && policy.accepts_server_name(request) => {
                     if frame.payload.len() > 256 {
                         return Err(DiscoveryError::LimitExceeded);
                     }
@@ -322,8 +358,10 @@ impl<W: Wire, C: FnMut() -> Instant> Session<'_, W, C> {
                     description::validate_detection_progress(&frame.payload)?;
                     return Err(DiscoveryError::InventoryChanged);
                 }
-                CONTROLLER_SIGNAL_UPDATE => description::signal_update(&frame.payload)?,
-                PROFILE_LIST_UPDATED if frame.id == 0 => {
+                CONTROLLER_SIGNAL_UPDATE => policy.signal(&frame)?,
+                PROFILE_LIST_UPDATED
+                    if frame.id == 0 && matches!(policy, NoticePolicy::Discovery) =>
+                {
                     description::discard_profile_list(&frame.payload)?;
                 }
                 ACK if frame.id == request.id() && !acknowledged && frame.payload.len() == 8 => {
