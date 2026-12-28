@@ -37,3 +37,6 @@ Reference: [OpenRGB 1.1 release](https://openrgb.org/releases.html),
 [release_1.1 SDK specification](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md),
 [released server request dispatch](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/NetworkServer.cpp),
 and [release_1.1 controller update reasons](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/RGBControllerAPI.md).
+
+For the exact AMD Radeon board source/inventory assessment and its safety
+limits, see [Radeon RGB compatibility assessment](radeon-rgb-compatibility-assessment.md).
