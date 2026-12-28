@@ -25,6 +25,8 @@ struct Fixture {
     uncertain_acquire: bool,
     invalid_interval: bool,
     cancel_partial_apply: bool,
+    wrong_alias: Option<QualifiedDeviceId>,
+    wrong_physical: Option<PhysicalKey>,
 }
 
 struct FakeIssuer(Arc<Mutex<Fixture>>);
@@ -35,10 +37,17 @@ impl Issuer for FakeIssuer {
         _: &AtomicBool,
         _: Instant,
     ) -> Result<ReservedPeer, BackendRefusal> {
-        self.0.lock().unwrap().current = true;
+        let mut f = self.0.lock().unwrap();
+        f.current = true;
         Ok(ReservedPeer {
-            alias: binding.alias.clone(),
-            physical: binding.physical.clone(),
+            alias: f
+                .wrong_alias
+                .clone()
+                .unwrap_or_else(|| binding.alias.clone()),
+            physical: f
+                .wrong_physical
+                .clone()
+                .unwrap_or_else(|| binding.physical.clone()),
             epoch: EPOCH,
             tag: TAG,
             min_interval: Duration::from_millis(150),
@@ -303,4 +312,66 @@ fn broker_client_mid_frame_cancellation_retains_custody() {
     );
     assert_eq!(f.lock().unwrap().commands, [1, 2, 4]);
     assert_eq!(f.lock().unwrap().input.len(), 9);
+}
+
+#[test]
+fn broker_mismatched_custody_stops_other_active_and_unowned_targets() {
+    use crate::lighting::manager::ManagerStatus;
+    for wrong_alias in [false, true] {
+        let (mut manager, alias, physical, original) = configured();
+        let base = Instant::now();
+        manager
+            .acquire_with_clock(
+                &alias,
+                IntentSource::Manual,
+                &AtomicBool::new(false),
+                || base,
+            )
+            .unwrap();
+        let adapter = alias.adapter().clone();
+        let requested =
+            QualifiedDeviceId::new(adapter.clone(), DeviceId::parse("requested").unwrap());
+        let requested_key = PhysicalKey::parse("requested-key").unwrap();
+        let third = QualifiedDeviceId::new(adapter.clone(), DeviceId::parse("third").unwrap());
+        let third_key = PhysicalKey::parse("third-key").unwrap();
+        for (alias, key) in [(&requested, &requested_key), (&third, &third_key)] {
+            manager
+                .register_verified_alias(VerifiedAlias {
+                    alias: alias.clone(),
+                    physical: key.clone(),
+                    capabilities: DeviceCapabilities::without_zones(StaticColor::Supported),
+                })
+                .unwrap();
+        }
+        let mismatched = Arc::new(Mutex::new(Fixture {
+            wrong_alias: wrong_alias.then(|| alias.clone()),
+            wrong_physical: (!wrong_alias).then(|| physical.clone()),
+            ..Fixture::default()
+        }));
+        manager.backends.get_mut(&adapter).unwrap().provider = Box::new(BrokerProvider {
+            issuer: Some(Box::new(FakeIssuer(mismatched.clone()))),
+        });
+        assert_eq!(
+            manager.acquire(&requested, IntentSource::Profile, &AtomicBool::new(false)),
+            Err(ManagerRefusal::ProviderBindingMismatch)
+        );
+        assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+        assert_eq!(
+            apply(&mut manager, &alias, base),
+            ManagerOutcome::NotDispatched(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(
+            manager.acquire(&third, IntentSource::Manual, &AtomicBool::new(false)),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(
+            manager.release_unmatched(),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(original.lock().unwrap().commands, [1, 2]);
+        assert!(mismatched.lock().unwrap().commands.is_empty()); // no frame sent to mismatched peer
+        mismatched.lock().unwrap().reconciled = true;
+        manager.release_unmatched().unwrap();
+        assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+    }
 }

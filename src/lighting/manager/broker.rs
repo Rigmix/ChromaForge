@@ -78,7 +78,7 @@ impl BackendProvider for BrokerProvider {
         let mut session = BrokerSession {
             codec: ClientCodec::new(reserved.epoch).ok(),
             peer: reserved.peer,
-            alias: binding.alias.clone(),
+            alias: reserved.alias.clone(),
             state: SessionState::Quarantined,
         };
         let mut interval = reserved.min_interval;
@@ -104,8 +104,8 @@ impl BackendProvider for BrokerProvider {
             interval = interval.max(actual);
         }
         Ok(GrantedSession {
-            alias: binding.alias.clone(),
-            physical: binding.physical.clone(),
+            alias: reserved.alias.clone(),
+            physical: reserved.physical.clone(),
             min_interval: interval,
             acquisition,
             control: Box::new(session),

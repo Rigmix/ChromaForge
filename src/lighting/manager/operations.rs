@@ -92,6 +92,9 @@ impl LightingManager {
             self.unmatched_cooldown = self.unmatched_cooldown.stricter(cooldown);
             self.unmatched = Some(grant);
             self.identities.invalidate_all();
+            // Global identity invalidation also invalidates every older
+            // conflict-resolution token, even after independent cleanup.
+            self.scope = Arc::new(());
             for slot in self.slots.values_mut() {
                 slot.quarantine();
             }

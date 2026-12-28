@@ -293,3 +293,94 @@ fn invalid_backend_rate_never_creates_a_fictional_cooldown_after_quiescence() {
     assert_eq!(first.state().acquisitions, 1);
     assert!(first.state().mutations.is_empty());
 }
+
+#[test]
+fn rebind_invalidates_source_and_destination_conflict_resolutions() {
+    let Setup {
+        mut manager,
+        a,
+        b,
+        physical,
+        ..
+    } = Setup::new();
+    let dest = key("other-physical");
+    let other = alias("openrgb", "other-target");
+    register(&mut manager, &other, &dest);
+    manager
+        .record_external_conflict(&physical, ConflictKind::ExternalWriterDetected)
+        .unwrap();
+    manager
+        .record_external_conflict(&dest, ConflictKind::AuthorityRevoked)
+        .unwrap();
+    let old_source = clear(&manager, &physical);
+    let old_dest = clear(&manager, &dest);
+    manager
+        .rebind_verified_alias(proof(&a, &dest, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &b, &physical); // other source alias needed its own fresh proof.
+    register(&mut manager, &other, &dest);
+    assert_eq!(
+        manager.resolve_external_conflict(old_source),
+        Err(ManagerRefusal::StaleConflictEvidence)
+    );
+    assert_eq!(
+        manager.resolve_external_conflict(old_dest),
+        Err(ManagerRefusal::StaleConflictEvidence)
+    );
+    assert_eq!(
+        manager.status(&physical),
+        ManagerStatus::ExternalConflict(ConflictKind::ExternalWriterDetected)
+    );
+    assert_eq!(
+        manager.status(&dest),
+        ManagerStatus::ExternalConflict(ConflictKind::AuthorityRevoked)
+    );
+    manager
+        .resolve_external_conflict(clear(&manager, &physical))
+        .unwrap();
+    manager
+        .resolve_external_conflict(clear(&manager, &dest))
+        .unwrap();
+    assert_eq!(manager.status(&physical), ManagerStatus::Idle);
+    assert_eq!(manager.status(&dest), ManagerStatus::Idle);
+}
+
+#[test]
+fn unmatched_custody_invalidates_preexisting_conflict_resolution_scope() {
+    let Setup {
+        mut manager,
+        second,
+        a,
+        b,
+        physical,
+        now,
+        ..
+    } = Setup::new();
+    let other = key("unmatched-target");
+    manager
+        .rebind_verified_alias(proof(&b, &other, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &a, &physical);
+    manager
+        .record_external_conflict(&physical, ConflictKind::ExternalWriterDetected)
+        .unwrap();
+    let old = clear(&manager, &physical);
+    second.state().wrong_key = Some(physical.clone());
+    assert_eq!(
+        acquire_at(&mut manager, &b, IntentSource::Profile, now),
+        Err(ManagerRefusal::ProviderBindingMismatch)
+    );
+    manager.release_unmatched().unwrap();
+    register(&mut manager, &a, &physical);
+    assert_eq!(
+        manager.resolve_external_conflict(old),
+        Err(ManagerRefusal::StaleConflictEvidence)
+    );
+    assert_eq!(
+        manager.status(&physical),
+        ManagerStatus::ExternalConflict(ConflictKind::ExternalWriterDetected)
+    );
+    manager
+        .resolve_external_conflict(clear(&manager, &physical))
+        .unwrap();
+}

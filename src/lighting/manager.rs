@@ -165,6 +165,18 @@ impl LightingManager {
         self.identities
             .rebind(proof)
             .map_err(ManagerRefusal::Identity)?;
+        // Every affected conflict challenge predates the explicit identity
+        // change, not just the destination challenge. Bump all existing
+        // conflicted keys before allowing fresh proof/reconciliation.
+        if conflict.is_some() {
+            for physical in &affected {
+                if let Some(slot) = self.slots.get_mut(physical)
+                    && slot.conflict.is_some()
+                {
+                    slot.conflict_epoch = conflict_epoch;
+                }
+            }
+        }
         if let Some(slot) = self.slots.get_mut(&key) {
             slot.cooldown = slot.cooldown.stricter(cooldown);
             slot.conflict = ConflictKind::merge(slot.conflict, conflict);
