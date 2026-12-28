@@ -68,6 +68,80 @@ protocol mode name authorize static-colour writes. Actual adapter operations,
 verified stable device identity, per-device capabilities and device limits,
 bounded SDK I/O/cancellation/acknowledgement semantics, reviewed native
 composition and physical validation in a separately approved test session
-remain unimplemented or unverified. No SDK mutation opcode, real device
-connection, driver or hardware write is introduced by this increment. Keep #9
-open until these gates are addressed.
+remain unimplemented or unverified. No **production** SDK mutation route,
+real device connection, driver or hardware write is introduced by this
+increment. Keep #9 open until the required adapter ownership, identity,
+capability and operation evidence is complete. Any physical validation also
+requires the separately approved #21 test scope.
+
+## Synthetic OpenRGB 1.1 wire contract
+
+An additional test-only protocol probe is now available in
+[`src/openrgb/tests/mutation_contract.rs`](../src/openrgb/tests/mutation_contract.rs).
+It is compiled only under the existing OpenRGB unit-test module; its child
+tests use in-memory scripted wires and a listener created by the test on an
+ephemeral numeric loopback port. The live discovery adapter, desktop IPC and
+production binaries still contain no mutation route. The test owns and checks
+both socket endpoints; it does not connect to an installed OpenRGB server or
+control any hardware.
+
+The explicit wire reference is the published release_1.1 tag, peeled commit
+`8e16de27858cf2be6af54a33ce003df74cb9fd3e`:
+[SDK packet specification](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/Documentation/OpenRGBSDK.md),
+[server dispatch](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/NetworkServer.cpp),
+and [RGBColor and mode definitions](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/RGBController/RGBControllerInterface.h).
+No upstream implementation is vendored.
+
+The probe admits one volatile LED update after exact v6 negotiation,
+singleton inventory, a matching complete synthetic descriptor with active
+per-LED mode and two LEDs, and a final inventory check on the same connection.
+A golden packet fixture verifies the header, inner byte count, colour count,
+and two RGB values. It cannot change mode, save to a device, select a real
+controller, reconnect or replay an attempt. It uses the existing total
+deadline and response bounds, plus a 250 ms quiet-chunk timeout and cooperative
+cancellation checks before each I/O chunk. These are synthetic test budgets,
+not hardware-safe rates.
+
+| Evidence | Probe outcome |
+| --- | --- |
+| Proof rejected, expired or cancelled before mutation | No mutation attempted |
+| Partial write, disconnect or expiry before full submission | Unknown |
+| Full local socket write with no matching valid terminal ACK | Submitted |
+| ACK with matching controller and opcode, defined status 0 | Acknowledged, observation unknown |
+| ACK with matching controller and opcode, defined status 1–5 | Server-reported rejection, physical state unknown |
+
+A server LED notification is not independent feedback. Valid LED-only
+notifications do not establish observation; unexpected/malformed notifications
+or inventory changes terminate the probe without replay. The release
+server's update handler applies a parsed buffer and calls UpdateLEDs before
+returning a status; a matching ACK is a server response, not proof that the
+hardware accepted a colour, and a rejection does not prove that no state
+changed. The server may continue processing a queued request after local
+timeout/disconnect. The tests exercise local submission/ACK and cancellation,
+not server process or physical-device behavior.
+
+The v6 controller IDs track inventory within a server's lifetime; they are
+not authenticated, durable application identities. A matching descriptor is
+only safe authorization for our own synthetic fixture. Protocol support does
+not attest the identity of the loopback process or establish exclusive control
+against other SDK clients and vendor software, and the synthetic quiet timeout
+does not define a safe device update rate. Real composition still needs a
+verified target/adapter binding that cannot silently redirect on restart or
+hotplug, an approved capability and rate policy, a single-writer lease that
+covers competing writer scenarios, bounded cancellation/reconciliation
+semantics, and controlled validation. Until then production discovery stays
+read-only and this PR remains nonclosing.
+
+Focused and complete core checks:
+
+    cargo fmt --all -- --check
+    cargo clippy --locked --offline --all-targets -- -D warnings
+    cargo test --locked --offline -- --test-threads=1
+    cargo build --locked --offline --lib
+
+The Windows pre-change merged baseline passed 48 tests. The eight new probe
+regressions cover exact packet/ACK handling, explicit statuses, missing or
+wrong acknowledgements, unsupported proof/inventory, cancellation before and
+during submission, partial transport failure, deadline and response flooding,
+and the actual test-owned loopback peer. No real device, external SDK process,
+driver, RGB software, vendor API or physical write was exercised.

@@ -32,6 +32,9 @@ listener, launcher, installer, driver access, or hardware write path.
 - This is a separate process protocol integration using the Rust standard
   library. It does not vendor, launch or redistribute OpenRGB or its dependencies.
   The mock protocol tests do not establish live software or hardware compatibility.
+- A separate [synthetic-only operation probe](bounded-lighting-operations.md)
+  tests a volatile SDK packet against an in-memory wire and test-owned socket.
+  It is excluded from production builds and does not change this read-only contract.
 
 Reference: [OpenRGB 1.1 release](https://openrgb.org/releases.html),
 [release_1.1 SDK specification](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md),
