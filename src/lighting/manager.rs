@@ -196,7 +196,19 @@ impl LightingManager {
         if !self.identities.known(physical) {
             return Err(ManagerRefusal::Identity(IdentityError::Unknown));
         }
-        let slot = self.slot(physical)?;
+        let slot = match self.slot(physical) {
+            Ok(slot) => slot,
+            Err(error) => {
+                // Capacity must not discard negative evidence. With no
+                // trustworthy slot for it, stop all acquisition, rebinding
+                // and dispatch, retaining existing custody for reconciliation.
+                self.registry_fault = true;
+                for slot in self.slots.values_mut() {
+                    slot.quarantine();
+                }
+                return Err(error);
+            }
+        };
         slot.conflict = ConflictKind::merge(slot.conflict, Some(conflict));
         slot.quarantine();
         let Some(epoch) = slot.conflict_epoch.checked_add(1) else {

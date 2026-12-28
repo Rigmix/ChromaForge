@@ -74,7 +74,7 @@ impl LightingManager {
             .provider
             .acquire(binding, cancel, deadline)
             .map_err(ManagerRefusal::Backend)?;
-        let completed = clock().max(start);
+        let mut completed = clock().max(start);
         if grant.alias != *alias
             || grant.physical != physical
             || grant.min_interval < MIN_STATIC_INTERVAL
@@ -100,6 +100,18 @@ impl LightingManager {
             }
             return Err(ManagerRefusal::ProviderBindingMismatch);
         }
+        let mut quarantined = completed >= deadline
+            || cancel.load(Ordering::Acquire)
+            || grant.acquisition == AcquisitionEvidence::Uncertain;
+        if !quarantined {
+            let state = grant.control.state();
+            // The status check itself may consume the remaining deadline or
+            // observe revocation/cancellation. Do not arm after either.
+            completed = clock().max(completed);
+            quarantined = state != SessionState::Owned
+                || completed >= deadline
+                || cancel.load(Ordering::Acquire);
+        }
         match grant.acquisition {
             AcquisitionEvidence::NoMutation => {}
             _ => {
@@ -108,10 +120,6 @@ impl LightingManager {
                     .stricter(Cooldown::from_attempt(completed, grant.min_interval));
             }
         }
-        let quarantined = completed >= deadline
-            || cancel.load(Ordering::Acquire)
-            || grant.acquisition == AcquisitionEvidence::Uncertain
-            || grant.control.state() != SessionState::Owned;
         slot.owner = Some(Owner {
             grant,
             source,

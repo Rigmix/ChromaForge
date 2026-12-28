@@ -58,6 +58,7 @@ struct FixtureState {
     acquisition: AcquisitionEvidence,
     denial: Option<BackendRefusal>,
     cancel_during_acquire: bool,
+    cancel_on_state: Option<Arc<AtomicBool>>,
     wrong_alias: Option<QualifiedDeviceId>,
     wrong_key: Option<PhysicalKey>,
     interval: Duration,
@@ -76,6 +77,7 @@ impl FixtureState {
             acquisition: AcquisitionEvidence::NoMutation,
             denial: None,
             cancel_during_acquire: false,
+            cancel_on_state: None,
             wrong_alias: None,
             wrong_key: None,
             interval,
@@ -140,7 +142,11 @@ impl BackendProvider for Fixture {
 struct FixtureLease(Fixture);
 impl BackendSession for FixtureLease {
     fn state(&mut self) -> SessionState {
-        self.0.state().state
+        let mut state = self.0.state();
+        if let Some(cancel) = state.cancel_on_state.take() {
+            cancel.store(true, Ordering::Release);
+        }
+        state.state
     }
     fn apply(
         &mut self,

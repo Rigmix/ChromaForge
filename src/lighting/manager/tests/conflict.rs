@@ -384,3 +384,56 @@ fn unmatched_custody_invalidates_preexisting_conflict_resolution_scope() {
         .resolve_external_conflict(clear(&manager, &physical))
         .unwrap();
 }
+
+#[test]
+fn negative_conflict_at_slot_capacity_latches_global_stop_and_retains_custody() {
+    let Setup {
+        mut manager,
+        first,
+        second,
+        a,
+        b,
+        physical,
+        now,
+    } = Setup::new();
+    let idle = key("idle-historical");
+    let conflict_key = key("new-conflicted");
+    let conflicted_alias = alias("openrgb", "new-conflicted");
+    manager
+        .rebind_verified_alias(proof(&b, &idle, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &a, &physical);
+    register(&mut manager, &conflicted_alias, &conflict_key);
+    acquire_at(&mut manager, &a, IntentSource::Manual, now).unwrap();
+    manager.slot(&idle).unwrap();
+    for index in 0..MAX_PHYSICAL_SLOTS - 2 {
+        manager.slot(&key(&format!("historical-{index}"))).unwrap();
+    }
+    assert_eq!(manager.slots.len(), MAX_PHYSICAL_SLOTS);
+    assert_eq!(
+        manager.record_external_conflict(&conflict_key, ConflictKind::ExternalWriterDetected),
+        Err(ManagerRefusal::CapacityExceeded)
+    );
+    assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+    assert_eq!(
+        manager.rebind_verified_alias(proof(&conflicted_alias, &idle, StaticColor::Supported)),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(
+        acquire_at(&mut manager, &b, IntentSource::Manual, now),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(
+        apply_at(&mut manager, &a, IntentSource::Manual, now),
+        refused(ManagerRefusal::ReconciliationRequired)
+    );
+    assert!(first.state().leased);
+    assert_eq!(second.state().acquisitions, 0);
+    assert!(first.state().mutations.is_empty());
+    manager.release(&physical).unwrap();
+    assert!(!first.state().leased);
+    assert_eq!(
+        acquire_at(&mut manager, &b, IntentSource::Manual, now),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+}

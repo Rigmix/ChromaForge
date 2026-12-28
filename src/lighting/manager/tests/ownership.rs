@@ -302,3 +302,47 @@ fn cancelled_or_late_acquisition_retains_custody_and_never_arms() {
         assert_eq!(second.state().acquisitions, 0);
     }
 }
+
+#[test]
+fn acquisition_status_callback_cannot_arm_after_deadline_or_cancellation() {
+    for late in [false, true] {
+        let Setup {
+            mut manager,
+            first,
+            a,
+            b,
+            physical,
+            now,
+            ..
+        } = Setup::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+        first.state().acquisition = AcquisitionEvidence::Initialized;
+        first.state().quiescent = false;
+        if !late {
+            first.state().cancel_on_state = Some(cancel.clone());
+        }
+        let terminal = if late {
+            now + ACQUISITION_BUDGET
+        } else {
+            now + FAST
+        };
+        let mut times = [now, now, terminal].into_iter();
+        assert_eq!(
+            manager.acquire_with_clock(&a, IntentSource::Manual, &cancel, || times.next().unwrap()),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert!(first.state().leased);
+        assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+        assert_eq!(
+            manager.release(&physical),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        first.state().quiescent = true;
+        manager.release(&physical).unwrap();
+        assert_eq!(
+            acquire_at(&mut manager, &b, IntentSource::Manual, terminal),
+            Err(ManagerRefusal::RateLimited)
+        );
+        assert!(first.state().mutations.is_empty());
+    }
+}
