@@ -215,3 +215,12 @@ pipe, installer, native application activation or hardware test took
 place. The trusted native issuer/transport, durable reservation/recovery,
 exclusive access, external conflict detection and #21 physical evidence
 are separate remaining gates. #9 is deliberately open.
+
+An incomplete rebind must still preserve new negative identity or capability
+evidence. Busy leases stay quarantined; failed capacity/epoch admission
+latches a global write stop instead of reviving an obsolete identity.
+Historical physical slots retain conflict reports even without current
+aliases. While unmatched custody is unresolved, fresh verified claims may
+be retained as stale/ambiguous evidence only; positive admission requires
+trusted release and independent re-verification. Existing custody remains
+available for reconciliation without clearing these safety gates.

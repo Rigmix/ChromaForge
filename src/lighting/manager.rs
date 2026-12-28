@@ -93,6 +93,16 @@ impl LightingManager {
         }
     }
 
+    // Evidence that cannot be represented within the bounded registry must
+    // never turn into permission. Preserve every existing lease for cleanup.
+    fn latch_registry_fault(&mut self) {
+        self.registry_fault = true;
+        self.scope = Arc::new(());
+        for slot in self.slots.values_mut() {
+            slot.quarantine();
+        }
+    }
+
     fn slot(&mut self, key: &PhysicalKey) -> Result<&mut Slot, ManagerRefusal> {
         if !self.slots.contains_key(key) && self.slots.len() >= MAX_PHYSICAL_SLOTS {
             // No eviction of unresolved custody or cooldown.
@@ -101,10 +111,26 @@ impl LightingManager {
         Ok(self.slots.entry(key.clone()).or_default())
     }
 
+    // Recoverable unmatched custody is a write stop, not a reason to lose
+    // freshly supplied verified contradictions. Ingest as evidence only,
+    // keeping every unique claim stale until independently refreshed after
+    // trusted release; any ambiguity stays sticky.
+    fn retain_while_unmatched(&mut self, proof: VerifiedAlias) -> Result<(), ManagerRefusal> {
+        if let Err(error) = self.identities.register(proof) {
+            self.latch_registry_fault();
+            return Err(ManagerRefusal::Identity(error));
+        }
+        self.identities.invalidate_all();
+        Err(ManagerRefusal::ReconciliationRequired)
+    }
+
     /// Install a native verified alias, not raw discovery or a profile mapping.
     /// Collision is sticky until explicit reviewed rebinding, and quarantines
     /// existing custody through every affected canonical identity.
     pub fn register_verified_alias(&mut self, proof: VerifiedAlias) -> Result<(), ManagerRefusal> {
+        if self.unmatched.is_some() && !self.registry_fault {
+            return self.retain_while_unmatched(proof);
+        }
         self.global_check()?;
         match self.identities.register(proof) {
             Ok(Registration::Verified {
@@ -123,10 +149,7 @@ impl LightingManager {
             Err(error) => {
                 // Capacity exhaustion could hide an additional identity
                 // collision; fail closed rather than continue untracked.
-                self.registry_fault = true;
-                for slot in self.slots.values_mut() {
-                    slot.quarantine();
-                }
+                self.latch_registry_fault();
                 Err(ManagerRefusal::Identity(error))
             }
         }
@@ -137,6 +160,9 @@ impl LightingManager {
     /// cooldown and negative conflict state rather than treating an alias
     /// change as new permission to write.
     pub fn rebind_verified_alias(&mut self, proof: VerifiedAlias) -> Result<(), ManagerRefusal> {
+        if self.unmatched.is_some() && !self.registry_fault {
+            return self.retain_while_unmatched(proof);
+        }
         self.global_check()?;
         let key = proof.physical.clone();
         let mut affected = self.identities.affected(&proof.alias);
@@ -144,27 +170,49 @@ impl LightingManager {
         let mut cooldown = Cooldown::Ready;
         let mut conflict = None;
         let mut conflict_epoch = 0;
+        if affected.iter().any(|physical| {
+            self.slots
+                .get(physical)
+                .is_some_and(|slot| slot.owner.is_some())
+        }) {
+            // A busy lease prevents completing the rebind, not ingesting its
+            // contradictory/downgraded evidence. The registration path
+            // records ambiguity or the changed capability without switching
+            // custody, and every affected active lease stays quarantined.
+            let recorded = self.register_verified_alias(proof);
+            self.quarantine_keys(&affected);
+            self.scope = Arc::new(());
+            return match recorded {
+                Err(ManagerRefusal::Identity(IdentityError::CapacityExceeded)) => recorded,
+                _ => Err(ManagerRefusal::ReconciliationRequired),
+            };
+        }
         for physical in &affected {
             if let Some(slot) = self.slots.get(physical) {
-                if slot.owner.is_some() {
-                    return Err(ManagerRefusal::ReconciliationRequired);
-                }
                 cooldown = cooldown.stricter(slot.cooldown);
                 conflict = ConflictKind::merge(conflict, slot.conflict);
                 conflict_epoch = conflict_epoch.max(slot.conflict_epoch);
             }
         }
         if conflict.is_some() {
-            conflict_epoch = conflict_epoch
-                .checked_add(1)
-                .ok_or(ManagerRefusal::CapacityExceeded)?;
+            let Some(epoch) = conflict_epoch.checked_add(1) else {
+                self.latch_registry_fault();
+                return Err(ManagerRefusal::CapacityExceeded);
+            };
+            conflict_epoch = epoch;
         }
-        if cooldown != Cooldown::Ready || conflict.is_some() {
-            self.slot(&key)?;
+        if (cooldown != Cooldown::Ready || conflict.is_some())
+            && let Err(error) = self.slot(&key)
+        {
+            // A verified remapping cannot be represented safely. Do not
+            // leave the previous mapping armed after the old cooldown.
+            self.latch_registry_fault();
+            return Err(error);
         }
-        self.identities
-            .rebind(proof)
-            .map_err(ManagerRefusal::Identity)?;
+        if let Err(error) = self.identities.rebind(proof) {
+            self.latch_registry_fault();
+            return Err(ManagerRefusal::Identity(error));
+        }
         // Every affected conflict challenge predates the explicit identity
         // change, not just the destination challenge. Bump all existing
         // conflicted keys before allowing fresh proof/reconciliation.
@@ -193,7 +241,7 @@ impl LightingManager {
         physical: &PhysicalKey,
         conflict: ConflictKind,
     ) -> Result<(), ManagerRefusal> {
-        if !self.identities.known(physical) {
+        if !self.identities.known(physical) && !self.slots.contains_key(physical) {
             return Err(ManagerRefusal::Identity(IdentityError::Unknown));
         }
         let slot = match self.slot(physical) {
@@ -202,20 +250,14 @@ impl LightingManager {
                 // Capacity must not discard negative evidence. With no
                 // trustworthy slot for it, stop all acquisition, rebinding
                 // and dispatch, retaining existing custody for reconciliation.
-                self.registry_fault = true;
-                for slot in self.slots.values_mut() {
-                    slot.quarantine();
-                }
+                self.latch_registry_fault();
                 return Err(error);
             }
         };
         slot.conflict = ConflictKind::merge(slot.conflict, Some(conflict));
         slot.quarantine();
         let Some(epoch) = slot.conflict_epoch.checked_add(1) else {
-            self.registry_fault = true;
-            for slot in self.slots.values_mut() {
-                slot.quarantine();
-            }
+            self.latch_registry_fault();
             return Err(ManagerRefusal::CapacityExceeded);
         };
         slot.conflict_epoch = epoch;

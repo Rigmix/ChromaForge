@@ -437,3 +437,144 @@ fn negative_conflict_at_slot_capacity_latches_global_stop_and_retains_custody() 
         Err(ManagerRefusal::ReconciliationRequired)
     );
 }
+
+#[test]
+fn rebind_at_slot_capacity_cannot_revive_old_mapping_after_cooldown() {
+    let Setup {
+        mut manager,
+        first,
+        second,
+        a,
+        b,
+        physical,
+        now,
+    } = Setup::new();
+    let unrelated = key("unrelated-active");
+    let replacement = key("new-replacement");
+    manager
+        .rebind_verified_alias(proof(&b, &unrelated, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &a, &physical);
+    acquire_at(&mut manager, &a, IntentSource::Manual, now).unwrap();
+    assert_eq!(
+        apply_at(&mut manager, &a, IntentSource::Manual, now),
+        invoked(ACK)
+    );
+    manager.release(&physical).unwrap();
+    acquire_at(&mut manager, &b, IntentSource::Manual, now).unwrap();
+    for index in 0..MAX_PHYSICAL_SLOTS - 2 {
+        manager.slot(&key(&format!("historical-{index}"))).unwrap();
+    }
+    assert_eq!(
+        manager.rebind_verified_alias(proof(&a, &replacement, StaticColor::Supported)),
+        Err(ManagerRefusal::CapacityExceeded)
+    );
+    assert_eq!(manager.status(&unrelated), ManagerStatus::Quarantined);
+    assert_eq!(
+        acquire_at(&mut manager, &a, IntentSource::Manual, now + SLOW),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(
+        apply_at(&mut manager, &b, IntentSource::Manual, now + SLOW),
+        refused(ManagerRefusal::ReconciliationRequired)
+    );
+    assert!(second.state().leased);
+    assert_eq!(first.state().mutations.len(), 1);
+    assert!(second.state().mutations.is_empty());
+    manager.release(&unrelated).unwrap();
+}
+
+#[test]
+fn retained_historical_slot_records_negative_evidence_without_current_alias() {
+    let Setup {
+        mut manager,
+        a,
+        b,
+        physical,
+        now,
+        ..
+    } = Setup::new();
+    let replacement = key("replacement");
+    manager
+        .record_external_conflict(&physical, ConflictKind::OwnershipUnknown)
+        .unwrap();
+    manager
+        .rebind_verified_alias(proof(&a, &replacement, StaticColor::Supported))
+        .unwrap();
+    manager
+        .rebind_verified_alias(proof(&b, &replacement, StaticColor::Supported))
+        .unwrap();
+    assert!(!manager.identities.known(&physical));
+    let stale = clear(&manager, &physical);
+    manager
+        .record_external_conflict(&physical, ConflictKind::AuthorityRevoked)
+        .unwrap();
+    let fresh = alias("openrgb", "fresh-historical");
+    register(&mut manager, &fresh, &physical);
+    assert_eq!(
+        manager.resolve_external_conflict(stale),
+        Err(ManagerRefusal::StaleConflictEvidence)
+    );
+    assert_eq!(
+        acquire_at(&mut manager, &fresh, IntentSource::Manual, now),
+        Err(ManagerRefusal::ExternalConflict(
+            ConflictKind::AuthorityRevoked
+        ))
+    );
+    manager
+        .resolve_external_conflict(clear(&manager, &physical))
+        .unwrap();
+}
+
+#[test]
+fn unmatched_custody_retains_incoming_binding_conflict_until_independent_rebind() {
+    for use_rebind in [false, true] {
+        let Setup {
+            mut manager,
+            second,
+            a,
+            b,
+            physical,
+            now,
+            ..
+        } = Setup::new();
+        let other = key("other-physical");
+        let replacement = key("verified-contradiction");
+        manager
+            .rebind_verified_alias(proof(&b, &other, StaticColor::Supported))
+            .unwrap();
+        register(&mut manager, &a, &physical);
+        second.state().wrong_key = Some(physical.clone());
+        assert_eq!(
+            acquire_at(&mut manager, &b, IntentSource::Manual, now),
+            Err(ManagerRefusal::ProviderBindingMismatch)
+        );
+        let contradictory = proof(&a, &replacement, StaticColor::Supported);
+        let result = if use_rebind {
+            manager.rebind_verified_alias(contradictory)
+        } else {
+            manager.register_verified_alias(contradictory)
+        };
+        assert_eq!(result, Err(ManagerRefusal::ReconciliationRequired));
+        manager
+            .record_external_conflict(&replacement, ConflictKind::AuthorityRevoked)
+            .unwrap();
+        manager.release_unmatched().unwrap();
+        assert_eq!(manager.status(&physical), ManagerStatus::Ambiguous);
+        assert_eq!(manager.status(&replacement), ManagerStatus::Ambiguous);
+        assert_eq!(
+            acquire_at(&mut manager, &b, IntentSource::Manual, now + SLOW),
+            Err(ManagerRefusal::Identity(IdentityError::Unverified))
+        );
+        manager
+            .rebind_verified_alias(proof(&a, &replacement, StaticColor::Supported))
+            .unwrap();
+        assert_eq!(
+            acquire_at(&mut manager, &a, IntentSource::Manual, now + SLOW),
+            Err(ManagerRefusal::ExternalConflict(
+                ConflictKind::AuthorityRevoked
+            ))
+        );
+        assert_eq!(second.state().acquisitions, 1);
+    }
+}

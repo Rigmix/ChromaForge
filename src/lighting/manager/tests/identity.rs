@@ -188,3 +188,77 @@ fn binding_capacity_overflow_latches_global_stop_without_discarding_custody() {
     assert_eq!(manager.release(&physical), Ok(()));
     assert!(!first.state().leased);
 }
+
+#[test]
+fn direct_busy_rebind_ingests_contradiction_and_quarantines_all_affected_owners() {
+    let Setup {
+        mut manager,
+        first,
+        second,
+        a,
+        b,
+        physical,
+        now,
+    } = Setup::new();
+    let other = key("other-physical");
+    let extra = alias("openrgb", "original-alternate");
+    manager
+        .rebind_verified_alias(proof(&b, &other, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &a, &physical);
+    register(&mut manager, &extra, &physical);
+    acquire_at(&mut manager, &a, IntentSource::Manual, now).unwrap();
+    acquire_at(&mut manager, &b, IntentSource::Manual, now).unwrap();
+    assert_eq!(
+        manager.rebind_verified_alias(proof(&a, &other, StaticColor::Supported)),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(manager.status(&physical), ManagerStatus::Ambiguous);
+    assert_eq!(manager.status(&other), ManagerStatus::Ambiguous);
+    for target in [&a, &b, &extra] {
+        assert_eq!(
+            apply_at(&mut manager, target, IntentSource::Manual, now),
+            refused(ManagerRefusal::Identity(IdentityError::Ambiguous))
+        );
+    }
+    assert!(first.state().leased && second.state().leased);
+    manager.release(&physical).unwrap();
+    manager.release(&other).unwrap();
+    manager
+        .rebind_verified_alias(proof(&a, &other, StaticColor::Supported))
+        .unwrap();
+    assert!(first.state().mutations.is_empty() && second.state().mutations.is_empty());
+}
+
+#[test]
+fn direct_same_key_busy_rebind_retains_capability_downgrade() {
+    let Setup {
+        mut manager,
+        first,
+        a,
+        b,
+        physical,
+        now,
+        ..
+    } = Setup::new();
+    acquire_at(&mut manager, &a, IntentSource::Manual, now).unwrap();
+    assert_eq!(
+        manager.rebind_verified_alias(proof(&a, &physical, StaticColor::Unsupported)),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+    assert_eq!(
+        apply_at(&mut manager, &a, IntentSource::Manual, now),
+        refused(ManagerRefusal::Unsupported)
+    );
+    assert_eq!(
+        apply_at(&mut manager, &b, IntentSource::Manual, now),
+        refused(ManagerRefusal::ReconciliationRequired)
+    );
+    manager.release(&physical).unwrap();
+    assert_eq!(
+        acquire_at(&mut manager, &a, IntentSource::Manual, now + SLOW),
+        Err(ManagerRefusal::Unsupported)
+    );
+    assert!(first.state().mutations.is_empty());
+}
