@@ -50,7 +50,7 @@ struct ReservedPeer {
     physical: PhysicalKey,
     epoch: [u8; 16],
     tag: [u8; 16],
-    // Approved minimum remains a fallback rate for uncertain acquisition.
+    // Approved minimum applies before any valid acquisition response.
     min_interval: Duration,
     peer: Box<dyn Peer>,
 }
@@ -80,6 +80,7 @@ impl BackendProvider for BrokerProvider {
             peer: reserved.peer,
             alias: reserved.alias.clone(),
             state: SessionState::Quarantined,
+            decoded_reply: None,
         };
         let mut interval = reserved.min_interval;
         let mut acquisition = AcquisitionEvidence::Uncertain;
@@ -89,19 +90,29 @@ impl BackendProvider for BrokerProvider {
             && reserved.physical == binding.physical
             && interval >= crate::lighting::MIN_STATIC_INTERVAL
             && session.exchange(Command::Hello, cancel, deadline).is_ok()
-            && let Ok(reply) = session.exchange(Command::Acquire(reserved.tag), cancel, deadline)
-            && reply.state != State::Disabled
         {
-            let actual = Duration::from_millis(u64::from(reply.min_interval_ms));
-            // A peer cannot weaken the independently approved floor.
-            if actual >= interval
-                && reply.state == State::Ready
-                && reply.evidence == Evidence::Initialized
-            {
-                session.state = SessionState::Owned;
-                acquisition = AcquisitionEvidence::Initialized;
+            let result = session.exchange(Command::Acquire(reserved.tag), cancel, deadline);
+            if let Some(reply) = session.decoded_reply {
+                if reply.state != State::Disabled {
+                    let actual = Duration::from_millis(u64::from(reply.min_interval_ms));
+                    // Even loss of the final journal or terminal authority
+                    // check cannot erase a stricter, validated rate bound.
+                    if result.is_ok()
+                        && actual >= interval
+                        && reply.state == State::Ready
+                        && reply.evidence == Evidence::Initialized
+                    {
+                        session.state = SessionState::Owned;
+                        acquisition = AcquisitionEvidence::Initialized;
+                    }
+                    interval = interval.max(actual);
+                }
+            } else {
+                // Acquisition may have initialized under a stricter rate
+                // than we received. Do not invent a finite safe handoff
+                // interval; the central manager retains a blocked cooldown.
+                interval = Duration::MAX;
             }
-            interval = interval.max(actual);
         }
         Ok(GrantedSession {
             alias: reserved.alias.clone(),
@@ -118,6 +129,7 @@ struct BrokerSession {
     peer: Box<dyn Peer>,
     alias: QualifiedDeviceId,
     state: SessionState,
+    decoded_reply: Option<Reply>,
 }
 
 fn active(peer: &dyn Peer, cancel: &AtomicBool, deadline: Instant) -> bool {
@@ -131,6 +143,7 @@ impl BrokerSession {
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Reply, ()> {
+        self.decoded_reply = None;
         let result = self.exchange_inner(command, cancel, deadline);
         if result.is_err() {
             if let Some(codec) = &mut self.codec {
@@ -185,6 +198,7 @@ impl BrokerSession {
             }
         }
         let reply = codec.accept_reply(&response).map_err(|_| ())?;
+        self.decoded_reply = Some(reply);
         if !active(self.peer.as_ref(), cancel, deadline)
             || !self.peer.record_reply(reply, deadline)
             || !active(self.peer.as_ref(), cancel, deadline)

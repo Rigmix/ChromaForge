@@ -22,6 +22,9 @@ struct Fixture {
     lose_reply: bool,
     wrong_header: bool,
     refuse_journal: bool,
+    refuse_acquire_journal: bool,
+    lose_acquire_reply: bool,
+    interval_ms: Option<u32>,
     uncertain_acquire: bool,
     invalid_interval: bool,
     cancel_partial_apply: bool,
@@ -97,7 +100,7 @@ impl Peer for FakePeer {
         } else if f.invalid_interval {
             100
         } else {
-            150
+            f.interval_ms.unwrap_or(150)
         };
         if op == 3 && f.wrong_header {
             header[0] = 0;
@@ -114,7 +117,9 @@ impl Peer for FakePeer {
     }
     fn read(&mut self, bytes: &mut [u8], _: &AtomicBool, _: Instant) -> Result<usize, ()> {
         let mut f = self.0.lock().unwrap();
-        if f.commands.last() == Some(&3) && f.lose_reply {
+        if (f.commands.last() == Some(&3) && f.lose_reply)
+            || (f.commands.last() == Some(&2) && f.lose_acquire_reply)
+        {
             return Err(());
         }
         let n = bytes.len().min(3).min(f.output.len() - f.read_offset);
@@ -124,7 +129,8 @@ impl Peer for FakePeer {
     }
     fn record_reply(&mut self, _: Reply, _: Instant) -> bool {
         let f = self.0.lock().unwrap();
-        !(f.commands.last() == Some(&3) && f.refuse_journal)
+        !(f.commands.last() == Some(&3) && f.refuse_journal
+            || f.commands.last() == Some(&2) && f.refuse_acquire_journal)
     }
     fn relinquish_if_independently_reconciled(&mut self) -> bool {
         self.0.lock().unwrap().reconciled
@@ -373,5 +379,82 @@ fn broker_mismatched_custody_stops_other_active_and_unowned_targets() {
         mismatched.lock().unwrap().reconciled = true;
         manager.release_unmatched().unwrap();
         assert_eq!(manager.status(&physical), ManagerStatus::Quarantined);
+    }
+}
+
+#[test]
+fn acquisition_accounting_failure_preserves_stricter_or_unknown_rate_across_handoff() {
+    for lose_reply in [false, true] {
+        let (mut manager, alias, physical, first) = configured();
+        let base = Instant::now();
+        {
+            let mut f = first.lock().unwrap();
+            f.interval_ms = Some(1000);
+            f.refuse_acquire_journal = !lose_reply;
+            f.lose_acquire_reply = lose_reply;
+        }
+        let alternate_adapter = AdapterId::parse("alternate-fixture").unwrap();
+        let alternate = QualifiedDeviceId::new(
+            alternate_adapter.clone(),
+            DeviceId::parse("same-physical").unwrap(),
+        );
+        manager
+            .register_verified_alias(VerifiedAlias {
+                alias: alternate.clone(),
+                physical: physical.clone(),
+                capabilities: DeviceCapabilities::without_zones(StaticColor::Supported),
+            })
+            .unwrap();
+        let second = Arc::new(Mutex::new(Fixture::default()));
+        manager.backends.insert_fixture(
+            alternate_adapter,
+            Entry {
+                priority: 10,
+                provider: Box::new(BrokerProvider {
+                    issuer: Some(Box::new(FakeIssuer(second.clone()))),
+                }),
+            },
+        );
+        assert_eq!(
+            manager.acquire_with_clock(
+                &alias,
+                IntentSource::Manual,
+                &AtomicBool::new(false),
+                || base
+            ),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        assert_eq!(first.lock().unwrap().commands, [1, 2]);
+        assert_eq!(
+            manager.release(&physical),
+            Err(ManagerRefusal::ReconciliationRequired)
+        );
+        first.lock().unwrap().reconciled = true;
+        manager.release(&physical).unwrap();
+        for millis in [150, 999] {
+            assert_eq!(
+                manager.acquire_with_clock(
+                    &alternate,
+                    IntentSource::Manual,
+                    &AtomicBool::new(false),
+                    || base + Duration::from_millis(millis)
+                ),
+                Err(ManagerRefusal::RateLimited)
+            );
+        }
+        assert!(second.lock().unwrap().commands.is_empty());
+        let next = manager.acquire_with_clock(
+            &alternate,
+            IntentSource::Manual,
+            &AtomicBool::new(false),
+            || base + Duration::from_millis(1000),
+        );
+        if lose_reply {
+            assert_eq!(next, Err(ManagerRefusal::RateLimited));
+            assert!(second.lock().unwrap().commands.is_empty());
+        } else {
+            assert_eq!(next, Ok(()));
+            assert_eq!(second.lock().unwrap().commands, [1, 2]);
+        }
     }
 }

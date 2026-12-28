@@ -578,3 +578,67 @@ fn unmatched_custody_retains_incoming_binding_conflict_until_independent_rebind(
         assert_eq!(second.state().acquisitions, 1);
     }
 }
+
+#[test]
+fn unmatched_recovery_requires_fresh_clearance_after_incoming_evidence_and_release() {
+    let Setup {
+        mut manager,
+        second,
+        a,
+        b,
+        physical,
+        now,
+        ..
+    } = Setup::new();
+    let other = key("other-physical");
+    manager
+        .rebind_verified_alias(proof(&b, &other, StaticColor::Supported))
+        .unwrap();
+    register(&mut manager, &a, &physical);
+    manager
+        .record_external_conflict(&physical, ConflictKind::AuthorityRevoked)
+        .unwrap();
+    second.state().wrong_key = Some(physical.clone());
+    assert_eq!(
+        acquire_at(&mut manager, &b, IntentSource::Manual, now),
+        Err(ManagerRefusal::ProviderBindingMismatch)
+    );
+    assert_eq!(manager.conflict_epoch(&physical), None);
+    let epoch = manager.slots.get(&physical).unwrap().conflict_epoch;
+    // Internal synthetic tokens deliberately bypass the now unavailable
+    // challenge to verify both scope transitions in addition to the API gate.
+    let before_evidence = VerifiedConflictResolution {
+        physical: physical.clone(),
+        conflict_epoch: epoch,
+        scope: manager.scope.clone(),
+    };
+    assert_eq!(
+        manager.rebind_verified_alias(proof(&a, &physical, StaticColor::Unsupported)),
+        Err(ManagerRefusal::ReconciliationRequired)
+    );
+    assert!(!Arc::ptr_eq(&before_evidence.scope, &manager.scope));
+    let before_release = VerifiedConflictResolution {
+        physical: physical.clone(),
+        conflict_epoch: epoch,
+        scope: manager.scope.clone(),
+    };
+    assert_eq!(manager.conflict_epoch(&physical), None);
+    manager.release_unmatched().unwrap();
+    assert!(!Arc::ptr_eq(&before_release.scope, &manager.scope));
+    register(&mut manager, &a, &physical);
+    for stale in [before_evidence, before_release] {
+        assert_eq!(
+            manager.resolve_external_conflict(stale),
+            Err(ManagerRefusal::StaleConflictEvidence)
+        );
+    }
+    assert_eq!(
+        acquire_at(&mut manager, &a, IntentSource::Manual, now + SLOW),
+        Err(ManagerRefusal::ExternalConflict(
+            ConflictKind::AuthorityRevoked
+        ))
+    );
+    manager
+        .resolve_external_conflict(clear(&manager, &physical))
+        .unwrap();
+}

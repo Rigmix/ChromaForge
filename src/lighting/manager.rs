@@ -121,6 +121,7 @@ impl LightingManager {
             return Err(ManagerRefusal::Identity(error));
         }
         self.identities.invalidate_all();
+        self.scope = Arc::new(());
         Err(ManagerRefusal::ReconciliationRequired)
     }
 
@@ -296,6 +297,9 @@ impl LightingManager {
     /// Challenge generation for the trusted verifier, never clearance itself.
     /// A later negative report or identity rebind invalidates prior resolution.
     pub fn conflict_epoch(&self, physical: &PhysicalKey) -> Option<u64> {
+        if self.global_check().is_err() {
+            return None;
+        }
         self.slots
             .get(physical)
             .and_then(|slot| slot.conflict.map(|_| slot.conflict_epoch))

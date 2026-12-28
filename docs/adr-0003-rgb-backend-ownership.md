@@ -224,3 +224,13 @@ aliases. While unmatched custody is unresolved, fresh verified claims may
 be retained as stale/ambiguous evidence only; positive admission requires
 trusted release and independent re-verification. Existing custody remains
 available for reconciliation without clearing these safety gates.
+
+Conflict-clearance challenges are unavailable during a global write stop;
+retained identity evidence and successful unmatched reconciliation each
+invalidate older clearance scopes. Fresh proof is required after review
+and release. The CFB1 acquisition client retains a validated stricter
+negotiated interval even if terminal authority/accounting fails. A missing
+valid acquisition reply cannot establish a finite safe interval, so it
+leaves timing blocked across independently reconciled custody handoff.
+These are conservative SDK admission limits, not physical completion
+observations.

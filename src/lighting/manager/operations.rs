@@ -252,6 +252,9 @@ impl LightingManager {
             return Err(ManagerRefusal::ReconciliationRequired);
         }
         self.unmatched = None;
+        // Every clearance challenge predating trusted unmatched recovery
+        // requires a fresh independent review after release.
+        self.scope = Arc::new(());
         Ok(())
     }
 }
