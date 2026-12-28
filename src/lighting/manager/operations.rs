@@ -239,6 +239,15 @@ impl LightingManager {
             return Err(ManagerRefusal::ReconciliationRequired);
         }
         slot.owner = None;
+        if slot.conflict.is_some() {
+            // Clearance is independently verified only after trusted
+            // quiescence. A pre-release challenge cannot authorize it.
+            let Some(epoch) = slot.conflict_epoch.checked_add(1) else {
+                self.latch_registry_fault();
+                return Err(ManagerRefusal::CapacityExceeded);
+            };
+            slot.conflict_epoch = epoch;
+        }
         Ok(())
     }
 

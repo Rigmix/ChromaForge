@@ -295,13 +295,15 @@ impl LightingManager {
     }
 
     /// Challenge generation for the trusted verifier, never clearance itself.
-    /// A later negative report or identity rebind invalidates prior resolution.
+    /// Requires no retained custody. A later negative report, identity
+    /// rebind or trusted release invalidates prior resolution.
     pub fn conflict_epoch(&self, physical: &PhysicalKey) -> Option<u64> {
         if self.global_check().is_err() {
             return None;
         }
         self.slots
             .get(physical)
+            .filter(|slot| slot.owner.is_none())
             .and_then(|slot| slot.conflict.map(|_| slot.conflict_epoch))
     }
     /// Native preference configuration only; changing priority does not

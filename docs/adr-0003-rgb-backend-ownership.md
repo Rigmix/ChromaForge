@@ -177,8 +177,9 @@ The separate private CFB1 v1 contract permits an independently reviewed,
 pinned OpenRGB-derived GPL helper to eventually implement a targeted
 exclusive interface. The portable Rust client is original code, not copied
 or linked OpenRGB implementation. It uses a 20-byte little-endian header,
-fixed 40-byte reply, bounded requests, one pending command, monotonic
-sequence and exact epoch/tag correlation. A header or semantic mismatch
+fixed 40-byte reply body (60-byte complete reply frame), bounded requests,
+one pending command, monotonic sequence and exact epoch/tag correlation.
+A header or semantic mismatch
 poisons the session. The manager's registered OpenRGB provider has no
 production issuer and cannot authenticate or start a process. Epoch/tag
 values correlate a previously authenticated peer, not establish its trust.
@@ -225,12 +226,51 @@ be retained as stale/ambiguous evidence only; positive admission requires
 trusted release and independent re-verification. Existing custody remains
 available for reconciliation without clearing these safety gates.
 
-Conflict-clearance challenges are unavailable during a global write stop;
-retained identity evidence and successful unmatched reconciliation each
-invalidate older clearance scopes. Fresh proof is required after review
-and release. The CFB1 acquisition client retains a validated stricter
+Conflict-clearance challenges are unavailable while any relevant device
+lease is retained or a global write stop applies. Trusted per-device
+release invalidates its prior conflict epoch; retained identity evidence
+and successful unmatched reconciliation invalidate older clearance scopes.
+Fresh proof is required after review and release. The CFB1 acquisition client retains a validated stricter
 negotiated interval even if terminal authority/accounting fails. A missing
 valid acquisition reply cannot establish a finite safe interval, so it
 leaves timing blocked across independently reconciled custody handoff.
 These are conservative SDK admission limits, not physical completion
 observations.
+
+### Isolated helper feasibility evidence (not app integration)
+
+A separately retained private GPL source-only helper candidate was built
+against OpenRGB release 1.1 (official release tag peeled commit
+`8e16de27858cf2be6af54a33ce003df74cb9fd3e`) and reviewed HIDAPI-hotplug
+0.15.0 source. The corrected source/binary/validation inventory manifest
+has SHA-256
+`0419E6F2DAE61B74195F92B6B51DB6E0D0BB0F5C578C2BF8D6D66CB2AEFD498B`;
+the inventory covers its separate validation receipts rather than being
+a direct test transcript. Two independent source reviews found no
+actionable issues in that bounded candidate; 14 selected upstream files'
+SHA-256, Git blob and size and the inventoried artifacts/journal fixtures
+were matched against the source/evidence manifests.
+
+The helper's isolated CTest suites reported 2/2 pass: 12 pure synthetic
+groups and eight Windows fake-only IPC/journal groups. The latter used the
+fake parent/child pair, whose import audits showed no HID, SetupAPI,
+HidD/HidP or native-claim entry points. The pure harness did have dormant
+HID/SetupAPI linkage because the separate native report transport compiled,
+but ran fake transport with activation unavailable; the test did not
+exercise hardware. The Rust CFB1 codec and separate synthetic helper
+exercises agree on the private frame contract; the actual Rust-to-helper
+native pipe, authenticated issuer and validated persistent custody are not
+integrated into this application.
+
+The private native feasibility implementation targets share-mode-zero
+access to one exact approved vendor HID collection, not a blanket claim
+over a keyboard or other access paths. No hardware-using helper executable
+was launched. The candidate does not establish an independent release
+trust pin, power-loss durability or actual production custody. The exact
+K55 REV0102 alternate MI02 and feature-write paths remain unresolved and
+must be independently checked before any claim of hardware exclusivity.
+A future separately authorized #21 physical test and independent recovery
+evidence remain
+mandatory for closing #9. No separate helper code, binary or native
+activation is included in this repository; no distribution or license
+clearance is claimed.

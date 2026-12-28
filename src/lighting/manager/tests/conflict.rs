@@ -38,8 +38,21 @@ fn external_conflict_requires_trusted_resolution_after_quiescence() {
             ConflictKind::ExternalWriterDetected
         ))
     );
+    assert_eq!(manager.conflict_epoch(&physical), None);
+    // Construct internal synthetic pre-quiescence tokens to independently
+    // test stale evidence rejection in addition to the public challenge gate.
+    let before_release = VerifiedConflictResolution {
+        physical: physical.clone(),
+        conflict_epoch: manager.slots.get(&physical).unwrap().conflict_epoch,
+        scope: manager.scope.clone(),
+    };
+    let pre_release = VerifiedConflictResolution {
+        physical: physical.clone(),
+        conflict_epoch: before_release.conflict_epoch,
+        scope: before_release.scope.clone(),
+    };
     assert_eq!(
-        manager.resolve_external_conflict(clear(&manager, &physical)),
+        manager.resolve_external_conflict(before_release),
         Err(ManagerRefusal::ReconciliationRequired)
     );
     first.state().quiescent = false;
@@ -47,8 +60,13 @@ fn external_conflict_requires_trusted_resolution_after_quiescence() {
         manager.release(&physical),
         Err(ManagerRefusal::ReconciliationRequired)
     );
+    assert_eq!(manager.conflict_epoch(&physical), None);
     first.state().quiescent = true;
     manager.release(&physical).unwrap();
+    assert_eq!(
+        manager.resolve_external_conflict(pre_release),
+        Err(ManagerRefusal::StaleConflictEvidence)
+    );
     assert_eq!(
         acquire_at(&mut manager, &a, IntentSource::Manual, now + SLOW),
         Err(ManagerRefusal::ExternalConflict(
