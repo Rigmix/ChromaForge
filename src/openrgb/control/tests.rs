@@ -77,6 +77,10 @@ struct Spec {
     controller_flags: u32,
     color_count: u16,
     colors: u32,
+    zone_type: u32,
+    zone_flags: u32,
+    led_count: u16,
+    matrix: bool,
 }
 
 impl Default for Spec {
@@ -89,6 +93,10 @@ impl Default for Spec {
             controller_flags: 1,
             color_count: LEDS,
             colors: 0,
+            zone_type: 1,
+            zone_flags: 0,
+            led_count: LEDS,
+            matrix: false,
         }
     }
 }
@@ -124,15 +132,22 @@ fn descriptor(spec: Spec) -> Vec<u8> {
     short(&mut out, 0);
     short(&mut out, 1);
     string(&mut out, "Fixture zone");
-    out.extend(words(&[1, 2, 2, 2])); // type, fixed LED count
-    short(&mut out, 0); // matrix
+    let leds = u32::from(spec.led_count);
+    out.extend(words(&[spec.zone_type, leds, leds, leds])); // type, fixed LED count
+    if spec.matrix {
+        short(&mut out, 16);
+        out.extend(words(&[1, 2, 0, 1])); // valid 1x2 map, not an approved shape
+    } else {
+        short(&mut out, 0);
+    }
     short(&mut out, 0); // segments
-    out.extend(words(&[0, u32::MAX])); // no independent zone mode
+    out.extend(words(&[spec.zone_flags, u32::MAX])); // no independent zone mode
     short(&mut out, 0);
     string(&mut out, "");
-    short(&mut out, LEDS);
-    string(&mut out, "A");
-    string(&mut out, "B");
+    short(&mut out, spec.led_count);
+    for index in 0..spec.led_count {
+        string(&mut out, if index == 0 { "A" } else { "B" });
+    }
     short(&mut out, spec.color_count);
     for _ in 0..spec.color_count {
         out.extend_from_slice(&spec.colors.to_le_bytes());
@@ -230,20 +245,28 @@ struct Registry {
 // external SDK ownership provider. Both aliases resolve to one canonical ID.
 #[derive(Clone)]
 struct Provider {
+    target: QualifiedDeviceId,
     registry: Arc<Mutex<Registry>>,
     clock: TestClock,
 }
 impl Default for Provider {
     fn default() -> Self {
+        Self::for_target(canonical())
+    }
+}
+impl Provider {
+    fn for_target(target: QualifiedDeviceId) -> Self {
         Self {
+            target,
             registry: Arc::new(Mutex::new(Registry::default())),
             clock: TestClock::new(),
         }
     }
-}
-impl Provider {
+
     fn issue<W>(&self, alias: &str, wire: W) -> Option<ApprovedSession<W>> {
-        if !matches!(alias, "fixture" | "fixture-alias") {
+        if alias != self.target.local().as_str()
+            && alias != format!("{}-alias", self.target.local().as_str())
+        {
             return None;
         }
         let mut state = self.registry.lock().unwrap();
@@ -256,7 +279,7 @@ impl Provider {
         drop(state);
         Some(ApprovedSession {
             binding: Binding {
-                target: canonical(),
+                target: self.target.clone(),
                 controller_id: ID,
                 inventory: BTreeSet::from([ID]),
                 descriptor: description::control_descriptor(&descriptor(Spec::default())).unwrap(),

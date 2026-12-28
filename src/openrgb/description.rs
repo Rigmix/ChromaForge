@@ -22,6 +22,8 @@ struct ZoneFacts {
     min_leds: usize,
     max_leds: usize,
     leds: usize,
+    has_matrix: bool,
+    flags: usize,
     segments: usize,
     active_mode: usize,
     modes: usize,
@@ -126,10 +128,10 @@ fn label(bytes: &[u8]) -> Result<String, DiscoveryError> {
     Ok(text.to_owned())
 }
 
-fn matrix(cursor: &mut Cursor<'_>) -> Result<(), DiscoveryError> {
+fn matrix(cursor: &mut Cursor<'_>) -> Result<bool, DiscoveryError> {
     let len = cursor.short()?;
     if len == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let mut inner = Cursor(cursor.take(len)?);
     let height = inner.word()?;
@@ -138,7 +140,8 @@ fn matrix(cursor: &mut Cursor<'_>) -> Result<(), DiscoveryError> {
         .checked_mul(width)
         .ok_or(DiscoveryError::MalformedResponse)?;
     inner.words(cells)?;
-    inner.exhausted()
+    inner.exhausted()?;
+    Ok(true)
 }
 
 fn mode(cursor: &mut Cursor<'_>) -> Result<ModeFacts, DiscoveryError> {
@@ -170,7 +173,7 @@ fn zone(cursor: &mut Cursor<'_>) -> Result<ZoneFacts, DiscoveryError> {
     let min_leds = cursor.word()?;
     let max_leds = cursor.word()?;
     let leds = cursor.word()?;
-    matrix(cursor)?;
+    let has_matrix = matrix(cursor)?;
     let segments = cursor.count(MAX_SEGMENTS)?;
     for _ in 0..segments {
         cursor.string()?;
@@ -178,7 +181,7 @@ fn zone(cursor: &mut Cursor<'_>) -> Result<ZoneFacts, DiscoveryError> {
         matrix(cursor)?;
         cursor.words(1)?; // segment flags
     }
-    cursor.words(1)?; // flags
+    let flags = cursor.word()?;
     let active_mode = cursor.word()?;
     let modes = cursor.count(MAX_MODES)?;
     for _ in 0..modes {
@@ -190,6 +193,8 @@ fn zone(cursor: &mut Cursor<'_>) -> Result<ZoneFacts, DiscoveryError> {
         min_leds,
         max_leds,
         leds,
+        has_matrix,
+        flags,
         segments,
         active_mode,
         modes,
@@ -286,7 +291,13 @@ pub(super) fn control_descriptor(payload: &[u8]) -> Result<ControlDescriptor, Di
         || facts.led_count == 0
         || facts.led_count > MAX_CONTROL_LEDS
         || facts.color_count != facts.led_count
+        // SINGLE=0 is exactly one LED; LINEAR=1 is a fixed LED sequence.
+        // No zone flag is approved: geometry-may-change, effects-only sizing,
+        // manually configurable/configured and unknown flags all fail closed.
         || zone.zone_type > 1
+        || (zone.zone_type == 0 && zone.leds != 1)
+        || zone.has_matrix
+        || zone.flags != 0
         || zone.min_leds != zone.leds
         || zone.max_leds != zone.leds
         || zone.leds != facts.led_count

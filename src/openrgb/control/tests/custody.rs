@@ -129,3 +129,94 @@ fn compiled_tcp_facade_uses_only_test_owned_ephemeral_peer() {
     server.join().unwrap();
     assert_eq!(control.status(), ControlStatus::Disabled);
 }
+
+fn idle_pair() -> (TcpStream, TcpStream) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let client =
+        TcpStream::connect_timeout(&listener.local_addr().unwrap(), Duration::from_millis(300))
+            .unwrap();
+    let (peer, address) = listener.accept().unwrap();
+    assert_eq!(address, client.local_addr().unwrap());
+    assert_eq!(peer.local_addr().unwrap(), client.peer_addr().unwrap());
+    peer.set_nonblocking(true).unwrap();
+    (client, peer)
+}
+
+fn assert_no_io(peer: &mut TcpStream) {
+    assert_eq!(
+        peer.read(&mut [0]).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn refused_second_authority_is_recoverable_without_disturbing_current_owner() {
+    let first = Provider::default();
+    let second = Provider::for_target(target("second-fixture"));
+    let (client_a, mut peer_a) = idle_pair();
+    let (client_b, mut peer_b) = idle_pair();
+    let mut control = OpenRgbControl::default();
+    control
+        .install(VerifiedControlAuthority(
+            first.issue("fixture", client_a).unwrap(),
+        ))
+        .unwrap();
+    let rejected = control
+        .install(VerifiedControlAuthority(
+            second.issue("second-fixture-alias", client_b).unwrap(),
+        ))
+        .unwrap_err();
+    assert_eq!(rejected.reason(), Refusal::AlreadyOwned);
+    assert_eq!(control.status(), ControlStatus::Owned);
+    assert!(first.registry.lock().unwrap().owned);
+    assert!(second.registry.lock().unwrap().owned);
+    assert_no_io(&mut peer_a);
+    assert_no_io(&mut peer_b);
+    assert!(!format!("{rejected:?}").contains("second-fixture"));
+    // A refused cleanup retains authority and quarantine. No implicit
+    // relinquish; trusted quiescence is still required by the issuer.
+    second.registry.lock().unwrap().quiescent = false;
+    let rejected_release = rejected
+        .into_authority()
+        .release_if_quiescent()
+        .unwrap_err();
+    assert_eq!(rejected_release.reason(), Refusal::ReconciliationRequired);
+    assert!(second.registry.lock().unwrap().owned);
+    assert_no_io(&mut peer_b);
+    second.trust_quiescent();
+    rejected_release
+        .into_authority()
+        .release_if_quiescent()
+        .unwrap();
+    assert!(!second.registry.lock().unwrap().owned);
+    assert!(first.registry.lock().unwrap().owned);
+    assert_eq!(control.status(), ControlStatus::Owned);
+    assert_no_io(&mut peer_a);
+    peer_b.set_nonblocking(false).unwrap();
+    peer_b
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    assert_eq!(peer_b.read(&mut [0]).unwrap(), 0);
+    control.release_if_quiescent().unwrap();
+    assert!(!first.registry.lock().unwrap().owned);
+}
+
+#[test]
+fn expired_authority_is_returned_quarantined_for_explicit_release() {
+    let provider = Provider::default();
+    let (client, mut peer) = idle_pair();
+    let mut session = provider.issue("fixture", client).unwrap();
+    session.expires_at = Instant::now();
+    let mut control = OpenRgbControl::default();
+    let rejected = control
+        .install(VerifiedControlAuthority(session))
+        .unwrap_err();
+    assert_eq!(rejected.reason(), Refusal::CustodyUnavailable);
+    assert_eq!(control.status(), ControlStatus::Disabled);
+    assert!(provider.registry.lock().unwrap().owned);
+    assert_no_io(&mut peer);
+    let sealed = rejected.into_authority();
+    assert!(sealed.0.quarantined);
+    sealed.release_if_quiescent().unwrap();
+    assert!(!provider.registry.lock().unwrap().owned);
+}

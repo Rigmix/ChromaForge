@@ -88,7 +88,12 @@ descriptor, approve exact selected static capability/limits, and own a
 revocable custody reservation. A numeric loopback socket check is only
 defense in depth. Neither a discovered ID/name, a profile mapping, the
 renderer, a mutable boolean, a process name, nor the SDK's local-client flag
-can mint authority. The plain `OpenRgbAdapter` discovery connection is never
+can mint authority. A rejected install returns the original sealed authority
+with a redacted refusal code instead of dropping a newly acquired lease. The
+caller can retry an eligible install or explicitly seek trusted quiescence and
+relinquish. Refused relinquishment returns quarantined authority; neither
+errors nor dropping local objects safely release external custody without
+independent evidence. Existing installed ownership is unchanged. The plain `OpenRgbAdapter` discovery connection is never
 promoted to control. Production authority provisioning and native composition
 remain unavailable; the current rig must remain excluded.
 
@@ -97,8 +102,10 @@ exact SDK v6 (once per controlled session), prove the approved inventory,
 controller ID and complete descriptor, and confirm the inventory again.
 Additional structural checks require an active per-LED color mode, only known
 non-automatic-save static flags, an explicitly local controller, one fixed
-single/linear zone without segments or separate active zone modes, and a
-nonzero matching LED/global-color count capped at 1,024. The selected mode's
+single/linear zone with exactly one LED for single type, no matrix map,
+no zone flags (including geometry-may-change, effects-only/manual flags),
+no segments or separate active zone modes, and a nonzero matching LED/global-
+color count capped at 1,024. The selected mode's
 brightness must fit both its applicable range and the approved bound. The
 approved per-channel limit must permit the requested color; this is not a
 claim that any value is safe on real hardware. The private in-memory descriptor
@@ -175,9 +182,19 @@ upstream [server dispatch](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/8e1
 and [controller update implementation](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/8e16de27858cf2be6af54a33ce003df74cb9fd3e/RGBController/RGBController.cpp).
 The existing software path is therefore default-deny even with stock OpenRGB
 present. [#21](https://github.com/Rigmix/ChromaForge/issues/21) separately
-requires controlled physical authorization, noninterference, observation
-and cleanup evidence. Neither mock validation nor closing a software issue
-automatically authorizes hardware operation.
+requires the actual independently verified authority issuer and custody
+configuration before any activation, then controlled physical authorization,
+noninterference, observation and cleanup evidence. Its evidence should identify
+the verified target/peer binding, exclusive-writer and quiescence basis, rate
+and capability limits, and fail-closed stop/release conditions before writes.
+Neither mock validation nor closing a software issue automatically authorizes
+hardware operation. The non-fake issuer is a software prerequisite, not itself
+physical proof. A normal local SDK connection or a ChromaForge-only lock does
+not provide it; the remaining shared-writer gate requires a reviewed backend
+or external authority which can actually enforce the exclusive target, verify
+peer identity and preserve outstanding-custody records. No such backend has
+been established in this repository; a separate follow-up implementation and
+review are necessary before attempting the #21 test.
 
 ## Synthetic OpenRGB 1.1 wire contract
 
@@ -259,11 +276,14 @@ submission, partial transport failure, deadline and response flooding,
 and the actual test-owned loopback peer. No real device, external SDK process,
 driver, RGB software, vendor API or physical write was exercised.
 
-The compiled control path adds thirteen production-code regressions (including the normal public facade against a test-owned TCP socket) and one
-compile-fail authority construction check to the 58-test previous baseline. These exercise disabled state, immutable binding and
-mode/brightness/layout rejection, exact same-connection repeated command,
+The compiled control path adds sixteen production-code regressions (including
+the normal public facade against a test-owned TCP socket) and one compile-fail
+authority construction check to the 58-test previous baseline. These exercise
+disabled state, immutable binding and mode/brightness/layout and dynamic
+geometry rejection, exact same-connection repeated command,
 rate limits across lease transfer, canonical alias denial, trusted
-reservation/accounting and quiescence, expiry/revocation, partial and unacknowledged
+reservation/accounting and quiescence, rejected/expired authority recovery,
+expiry/revocation, partial and unacknowledged
 submission, explicit server rejection, cancellation and retention of
 quarantine on failure/drop. No external authority provider, real SDK
 process, existing RGB software or device was contacted.

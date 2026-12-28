@@ -141,6 +141,54 @@ struct ApprovedSession<W> {
 /// ```
 #[must_use]
 pub struct VerifiedControlAuthority(ApprovedSession<TcpStream>);
+/// A refused install or relinquish retains the original sealed authority.
+/// The debugging representation deliberately contains only the refusal code.
+#[must_use]
+pub struct AuthorityFailure {
+    reason: Refusal,
+    authority: Box<VerifiedControlAuthority>,
+}
+
+impl AuthorityFailure {
+    fn new(reason: Refusal, authority: VerifiedControlAuthority) -> Self {
+        Self {
+            reason,
+            authority: Box::new(authority),
+        }
+    }
+
+    pub fn reason(&self) -> Refusal {
+        self.reason
+    }
+
+    /// The caller can retry an eligible install or explicitly seek independent
+    /// quiescence. It cannot change the approved target or custody binding.
+    pub fn into_authority(self) -> VerifiedControlAuthority {
+        *self.authority
+    }
+}
+
+impl std::fmt::Debug for AuthorityFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AuthorityFailure")
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
+impl VerifiedControlAuthority {
+    /// Relinquish a not-installed or rejected authority only after independent
+    /// quiescence confirmation. If refused, return it in a quarantined state
+    /// so the caller can seek reconciliation again rather than orphan it.
+    pub fn release_if_quiescent(mut self) -> Result<(), AuthorityFailure> {
+        self.0.quarantined = true;
+        if !self.0.custody.confirm_quiescent_release() {
+            return Err(AuthorityFailure::new(Refusal::ReconciliationRequired, self));
+        }
+        Ok(())
+    }
+}
 
 /// The production SDK operation facade. It opens no connection by itself and
 /// does not accept a generic address or unverified discovery report to arm it.
@@ -159,14 +207,26 @@ impl OpenRgbControl {
     /// Requires an already-connected, attested, exclusive control session.
     /// No concrete production issuer currently exists. A loopback check is
     /// defense-in-depth and does not attest the peer or external writers.
-    pub fn install(&mut self, authority: VerifiedControlAuthority) -> Result<(), Refusal> {
-        let session = authority.0;
-        if !session.wire.peer_addr().is_ok_and(strict_loopback)
-            || !session.wire.local_addr().is_ok_and(strict_loopback)
-        {
-            return Err(Refusal::InvalidBinding);
+    /// A refusal returns the sealed authority for explicit custody recovery,
+    /// and never replaces an existing installed session.
+    pub fn install(
+        &mut self,
+        mut authority: VerifiedControlAuthority,
+    ) -> Result<(), AuthorityFailure> {
+        if self.inner.active.is_some() {
+            return Err(AuthorityFailure::new(Refusal::AlreadyOwned, authority));
         }
-        self.inner.install(session, Instant::now())
+        if !authority.0.wire.peer_addr().is_ok_and(strict_loopback)
+            || !authority.0.wire.local_addr().is_ok_and(strict_loopback)
+        {
+            authority.0.quarantined = true;
+            return Err(AuthorityFailure::new(Refusal::InvalidBinding, authority));
+        }
+        self.inner
+            .install(authority.0, Instant::now())
+            .map_err(|error| {
+                AuthorityFailure::new(error.reason, VerifiedControlAuthority(*error.session))
+            })
     }
 
     pub fn apply_static_color(
@@ -217,6 +277,28 @@ impl<W> Default for Engine<W> {
     }
 }
 
+struct RejectedSession<W> {
+    reason: Refusal,
+    session: Box<ApprovedSession<W>>,
+}
+
+impl<W> RejectedSession<W> {
+    fn new(reason: Refusal, session: ApprovedSession<W>) -> Self {
+        Self {
+            reason,
+            session: Box::new(session),
+        }
+    }
+}
+
+impl<W> std::fmt::Debug for RejectedSession<W> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedSession")
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
 impl<W: Wire> Engine<W> {
     fn status(&mut self, now: Instant) -> ControlStatus {
         let Some(active) = &mut self.active else {
@@ -232,15 +314,21 @@ impl<W: Wire> Engine<W> {
         }
     }
 
-    fn install(&mut self, session: ApprovedSession<W>, now: Instant) -> Result<(), Refusal> {
+    fn install(
+        &mut self,
+        mut session: ApprovedSession<W>,
+        now: Instant,
+    ) -> Result<(), RejectedSession<W>> {
         if self.active.is_some() {
-            return Err(Refusal::AlreadyOwned);
+            return Err(RejectedSession::new(Refusal::AlreadyOwned, session));
         }
         if !session.binding.valid() || session.quarantined || session.negotiated {
-            return Err(Refusal::InvalidBinding);
+            session.quarantined = true;
+            return Err(RejectedSession::new(Refusal::InvalidBinding, session));
         }
         if now >= session.expires_at || !session.custody.valid() {
-            return Err(Refusal::CustodyUnavailable);
+            session.quarantined = true;
+            return Err(RejectedSession::new(Refusal::CustodyUnavailable, session));
         }
         self.active = Some(session);
         Ok(())

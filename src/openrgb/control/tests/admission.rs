@@ -75,10 +75,11 @@ fn invalid_authority_cannot_arm_a_session() {
             _ => candidate.binding.descriptor.brightness = 9,
         }
         let mut engine = Engine::default();
-        assert_eq!(
-            engine.install(candidate, provider.clock.now()),
-            Err(Refusal::InvalidBinding)
-        );
+        let mut rejected = engine.install(candidate, provider.clock.now()).unwrap_err();
+        assert_eq!(rejected.reason, Refusal::InvalidBinding);
+        assert!(rejected.session.quarantined);
+        assert!(rejected.session.custody.confirm_quiescent_release());
+        assert!(!provider.registry.lock().unwrap().owned);
         assert_eq!(engine.status(provider.clock.now()), ControlStatus::Disabled);
         assert!(transcript.bytes().is_empty());
     }
@@ -179,4 +180,90 @@ fn narrow_control_descriptor_rejects_unapproved_structural_indicators() {
             Err(DiscoveryError::Rejected)
         ));
     }
+}
+
+#[test]
+fn dynamic_or_inconsistent_zone_geometry_is_rejected_before_reservation() {
+    // All these descriptors are structurally valid for read-only discovery.
+    // They must not be accepted as fixed-profile writable geometry even by
+    // a synthetic authority provider whose current report changes to them.
+    for spec in [
+        Spec {
+            zone_flags: 1 << 24,
+            ..Spec::default()
+        }, // may change geometry
+        Spec {
+            zone_flags: 1 << 0,
+            ..Spec::default()
+        }, // effects-only size
+        Spec {
+            zone_flags: 1 << 1,
+            ..Spec::default()
+        }, // configurable size
+        Spec {
+            zone_flags: 1 << 15,
+            ..Spec::default()
+        }, // configured matrix
+        Spec {
+            zone_flags: 1 << 31,
+            ..Spec::default()
+        }, // unknown
+        Spec {
+            zone_type: 0,
+            ..Spec::default()
+        }, // single with two LEDs
+        Spec {
+            zone_type: 2,
+            ..Spec::default()
+        }, // matrix type
+        Spec {
+            matrix: true,
+            ..Spec::default()
+        }, // linear plus matrix
+    ] {
+        let bytes = descriptor(spec);
+        assert!(description::parse(&bytes).is_ok());
+        assert!(matches!(
+            description::control_descriptor(&bytes),
+            Err(DiscoveryError::Rejected)
+        ));
+        let provider = Provider::default();
+        let incoming = [
+            negotiation(),
+            list(&[ID]),
+            frame(ID, CONTROLLER_DATA, &bytes),
+            ack(ID, CONTROLLER_DATA, 0),
+            list(&[ID]),
+        ]
+        .concat();
+        let (script, transcript) = Script::new(incoming);
+        let mut engine = install(&provider, script);
+        assert_eq!(
+            apply(&mut engine, &provider, &AtomicBool::new(false)),
+            inactive(Refusal::Proof(DiscoveryError::Rejected))
+        );
+        assert_eq!(
+            engine.status(provider.clock.now()),
+            ControlStatus::Quarantined
+        );
+        assert_eq!(provider.registry.lock().unwrap().reserves, 0);
+        // No final inventory request or mutation bytes once proof is rejected.
+        let expected = [
+            frame(0, VERSION, &words(&[SDK_V6])),
+            frame(0, CONTROLLER_LIST, &[]),
+            frame(ID, CONTROLLER_DATA, &words(&[SDK_V6])),
+        ]
+        .concat();
+        assert_eq!(transcript.bytes(), expected);
+    }
+    assert!(
+        description::control_descriptor(&descriptor(Spec {
+            zone_type: 0,
+            led_count: 1,
+            color_count: 1,
+            ..Spec::default()
+        }))
+        .is_ok()
+    );
+    assert!(description::control_descriptor(&descriptor(Spec::default())).is_ok());
 }
