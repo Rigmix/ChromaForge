@@ -20,6 +20,29 @@ fn proof(description: &[u8]) -> Vec<u8> {
     .concat()
 }
 
+fn led_notice(id: u32, count: u16) -> Vec<u8> {
+    let mut payload = words(&[10 + 4 * u32::from(count), 0]);
+    short(&mut payload, count);
+    payload.extend(std::iter::repeat_n([0x12, 0x34, 0x56, 0], usize::from(count)).flatten());
+    frame(id, CONTROLLER_SIGNAL_UPDATE, &payload)
+}
+
+// All notices are interleaved before complete proof ACKs, so this catches
+// a parser that consumes/discards a bad event and still sends the mutation.
+fn proof_with_notice(notice: &[u8]) -> Vec<u8> {
+    [
+        negotiation(),
+        listing(&[FIXTURE_ID]),
+        frame(FIXTURE_ID, CONTROLLER_DATA, &writable_fixture()),
+        notice.to_vec(),
+        acknowledgement(FIXTURE_ID, CONTROLLER_DATA, 0),
+        list_reply(&[FIXTURE_ID]),
+        notice.to_vec(),
+        acknowledgement(0, CONTROLLER_LIST, 0),
+    ]
+    .concat()
+}
+
 fn prefix() -> Vec<u8> {
     [
         frame(0, VERSION, &words(&[SDK_V6])),
@@ -120,6 +143,78 @@ fn absent_malformed_mismatched_unknown_and_inventory_acks_are_submission_only() 
         run_probe(&mut timed_out, &AtomicBool::new(false)),
         Outcome::Submitted
     );
+}
+
+#[test]
+fn incompatible_led_notices_fail_closed_during_proof_and_after_submission() {
+    // All these notices are structurally valid, but fail the fixture-specific
+    // identity or count constraint. A later otherwise-correct ACK is present.
+    for notice in [
+        led_notice(FIXTURE_ID + 1, FIXTURE_LEDS),
+        led_notice(FIXTURE_ID, 0),
+        led_notice(FIXTURE_ID, 1),
+        led_notice(FIXTURE_ID, 3),
+    ] {
+        let mut preflight = Fixture::new(
+            [
+                proof_with_notice(&notice),
+                acknowledgement(FIXTURE_ID, UPDATE_LEDS, 0),
+            ]
+            .concat(),
+        );
+        assert_eq!(
+            run_probe(&mut preflight, &AtomicBool::new(false)),
+            Outcome::PreflightFailed(DiscoveryError::InventoryChanged)
+        );
+        assert!(prefix().starts_with(&preflight.sent));
+        assert!(preflight.sent.len() < prefix().len());
+        // Also place the notice only before the final list ACK, after correct
+        // earlier descriptor proof.
+        let mut final_list = proof(&writable_fixture());
+        let final_ack = acknowledgement(0, CONTROLLER_LIST, 0);
+        final_list.truncate(final_list.len() - final_ack.len());
+        final_list.extend_from_slice(&notice);
+        final_list.extend(final_ack);
+        final_list.extend(acknowledgement(FIXTURE_ID, UPDATE_LEDS, 0));
+        let mut preflight = Fixture::new(final_list);
+        assert_eq!(
+            run_probe(&mut preflight, &AtomicBool::new(false)),
+            Outcome::PreflightFailed(DiscoveryError::InventoryChanged)
+        );
+        assert_eq!(preflight.sent, prefix());
+
+        let mut submitted = Fixture::new(
+            [
+                proof(&writable_fixture()),
+                notice,
+                acknowledgement(FIXTURE_ID, UPDATE_LEDS, 0),
+            ]
+            .concat(),
+        );
+        assert_eq!(
+            run_probe(&mut submitted, &AtomicBool::new(false)),
+            Outcome::Submitted
+        );
+        assert_eq!(submitted.sent, [prefix(), mutation_bytes()].concat());
+    }
+}
+
+#[test]
+fn matching_led_notices_during_proof_and_after_submission_remain_nonobservational() {
+    let notice = led_notice(FIXTURE_ID, FIXTURE_LEDS);
+    let mut wire = Fixture::new(
+        [
+            proof_with_notice(&notice),
+            notice,
+            acknowledgement(FIXTURE_ID, UPDATE_LEDS, 0),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        run_probe(&mut wire, &AtomicBool::new(false)),
+        Outcome::Acknowledged(Observation::Unknown)
+    );
+    assert_eq!(wire.sent, [prefix(), mutation_bytes()].concat());
 }
 
 #[test]
@@ -309,11 +404,7 @@ fn full_submission_after_deadline_and_notification_flood_remain_unacknowledged()
     );
     assert_eq!(wire.fixture.sent, [prefix(), mutation_bytes()].concat());
 
-    let notice = frame(
-        FIXTURE_ID,
-        CONTROLLER_SIGNAL_UPDATE,
-        &[10, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    );
+    let notice = led_notice(FIXTURE_ID, FIXTURE_LEDS);
     let mut incoming = proof(&writable_fixture());
     for _ in 0..MAX_FRAMES {
         incoming.extend_from_slice(&notice);

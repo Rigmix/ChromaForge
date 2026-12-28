@@ -92,20 +92,83 @@ fn writable_fixture() -> Vec<u8> {
     buf
 }
 
+fn fixture_signal(reply: &Frame) -> Result<(), DiscoveryError> {
+    if reply.id != FIXTURE_ID {
+        return Err(DiscoveryError::InventoryChanged);
+    }
+    // The shared structural parser rejects malformed, unknown and metadata
+    // events. A structurally valid LED event is still incompatible when the
+    // reported count disagrees with our independently fixed fixture.
+    description::signal_update(&reply.payload)?;
+    if reply.payload.get(8..10) != Some(FIXTURE_LEDS.to_le_bytes().as_slice()) {
+        return Err(DiscoveryError::InventoryChanged);
+    }
+    Ok(())
+}
+
+// Read-only discovery accepts structurally valid LED notices without using
+// them as identity or capability evidence. This test-only proof admits exactly
+// one fixed fixture: use the same bounded framing with a stricter notice policy.
+fn fixture_request<W: Wire, C: FnMut() -> Instant>(
+    session: &mut Session<'_, W, C>,
+    request: Request,
+) -> Result<Vec<u8>, DiscoveryError> {
+    session.send(request)?;
+    let mut data = None;
+    let mut acknowledged = false;
+    loop {
+        let reply = session.frame()?;
+        match reply.opcode {
+            SERVER_NAME if matches!(request, Request::Version) && reply.id == 0 => {
+                if reply.payload.len() > 256 {
+                    return Err(DiscoveryError::LimitExceeded);
+                }
+                description::nul_bytes(&reply.payload)?;
+            }
+            CONTROLLER_SIGNAL_UPDATE => fixture_signal(&reply)?,
+            DEVICE_LIST_UPDATED | DETECTION_STARTED | DETECTION_PROGRESS | DETECTION_COMPLETE => {
+                return Err(DiscoveryError::InventoryChanged);
+            }
+            ACK if reply.id == request.id() && !acknowledged && reply.payload.len() == 8 => {
+                if as_u32(&reply.payload[..4])? != request.opcode() {
+                    return Err(DiscoveryError::MalformedResponse);
+                }
+                if as_u32(&reply.payload[4..])? != 0 {
+                    return Err(DiscoveryError::Rejected);
+                }
+                acknowledged = true;
+            }
+            op if op == request.opcode() && reply.id == request.id() && data.is_none() => {
+                if matches!(request, Request::Version) {
+                    let version = as_u32(&reply.payload)?;
+                    if version != SDK_V6 {
+                        return Err(DiscoveryError::UnsupportedVersion(version));
+                    }
+                }
+                data = Some(reply.payload);
+            }
+            _ => return Err(DiscoveryError::MalformedResponse),
+        }
+        if acknowledged && let Some(data) = data.take() {
+            return Ok(data);
+        }
+    }
+}
+
 fn verify_fixture<W: Wire, C: FnMut() -> Instant>(
     session: &mut Session<'_, W, C>,
 ) -> Result<(), DiscoveryError> {
-    session.request(Request::Version)?;
-    let ids = controller_ids(&session.request(Request::List)?)?;
+    fixture_request(session, Request::Version)?;
+    let ids = controller_ids(&fixture_request(session, Request::List)?)?;
     if ids != BTreeSet::from([FIXTURE_ID]) {
         return Err(DiscoveryError::InventoryChanged);
     }
-    let payload = session.request(Request::Controller(FIXTURE_ID))?;
+    let payload = fixture_request(session, Request::Controller(FIXTURE_ID))?;
     description::parse(&payload)?;
     if payload != writable_fixture() {
         return Err(DiscoveryError::Rejected);
     }
-    if controller_ids(&session.request(Request::List)?)? != ids {
+    if controller_ids(&fixture_request(session, Request::List)?)? != ids {
         return Err(DiscoveryError::InventoryChanged);
     }
     Ok(())
@@ -184,10 +247,10 @@ fn probe<W: Wire, C: FnMut() -> Instant>(
         let Ok(reply) = session.frame() else {
             return Outcome::Submitted;
         };
-        if reply.id == FIXTURE_ID && reply.opcode == CONTROLLER_SIGNAL_UPDATE {
+        if reply.opcode == CONTROLLER_SIGNAL_UPDATE {
             // A well-formed LED-only notification is a server-side event, not
             // independent physical feedback. Metadata changes stop this probe.
-            if description::signal_update(&reply.payload).is_ok() {
+            if fixture_signal(&reply).is_ok() {
                 continue;
             }
             return Outcome::Submitted;

@@ -110,10 +110,16 @@ not hardware-safe rates.
 | ACK with matching controller and opcode, defined status 0 | Acknowledged, observation unknown |
 | ACK with matching controller and opcode, defined status 1–5 | Server-reported rejection, physical state unknown |
 
-A server LED notification is not independent feedback. Valid LED-only
-notifications do not establish observation; unexpected/malformed notifications
-or inventory changes terminate the probe without replay. The release
-server's update handler applies a parsed buffer and calls UpdateLEDs before
+A server LED notification is not independent feedback. During proof and
+submission the test-only request policy admits only structurally valid
+LED-only notifications for the exact fixture ID with its proved two-color
+count (plus the bounded server-name notice during version negotiation).
+Those matching events do not establish observation. Incompatible, unexpected
+or malformed notifications and inventory changes terminate the probe without
+replay: before mutation this rejects proof, after full submission it leaves
+the operation unacknowledged. Live read-only discovery's existing notice
+policy is unchanged. The release server's update handler applies a parsed
+buffer and calls UpdateLEDs before
 returning a status; a matching ACK is a server response, not proof that the
 hardware accepted a colour, and a rejection does not prove that no state
 changed. The server may continue processing a queued request after local
@@ -139,9 +145,10 @@ Focused and complete core checks:
     cargo test --locked --offline -- --test-threads=1
     cargo build --locked --offline --lib
 
-The Windows pre-change merged baseline passed 48 tests. The eight new probe
+The Windows pre-change merged baseline passed 48 tests. The ten new probe
 regressions cover exact packet/ACK handling, explicit statuses, missing or
-wrong acknowledgements, unsupported proof/inventory, cancellation before and
-during submission, partial transport failure, deadline and response flooding,
+wrong acknowledgements, unsupported proof/inventory, mismatching and matching
+fixture notices before and after submission, cancellation before and during
+submission, partial transport failure, deadline and response flooding,
 and the actual test-owned loopback peer. No real device, external SDK process,
 driver, RGB software, vendor API or physical write was exercised.
