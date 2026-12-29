@@ -4,6 +4,9 @@ use chromaforge_core::{Capability, Device, DeviceId, MockLighting};
 use std::sync::Mutex;
 use tauri::{Builder, Manager, Runtime};
 
+mod effect_preview;
+#[cfg(all(test, feature = "mock-ipc-tests"))]
+mod effect_preview_ipc_tests;
 mod lighting;
 #[cfg(all(test, feature = "mock-ipc-tests"))]
 mod mock_ipc_tests;
@@ -25,6 +28,7 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder
         .manage(Mutex::new(mock))
         .invoke_handler(tauri::generate_handler![
+            effect_preview::effect_preview_v1,
             lighting::discover,
             lighting::apply_static_color,
             profile_commands::profile_create_v1,

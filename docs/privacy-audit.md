@@ -49,3 +49,7 @@ must remain user-mediated and preserve this boundary. Exported copies are
 independent of application retention and may contain user-entered names; users
 must choose where to save and how to manage those copies. No secure-erasure or
 third-party artifact claim is made.
+
+## Local stateless desired-effect preview
+
+The [v1 preview](effect-preview.md) computes one desired RGB sample from explicit effect, color, elapsed/position, brightness and motion parameters. This in-memory renderer/native IPC request has no device ID, user identity or observed value, no collection, persistence, log payload, external recipient or transmission outside local IPC. It never writes simulated or real lights, profiles, preferences or automation state; closing/reloading the UI discards the preview. No background clock, process monitoring or device operation is initiated. Actual rule persistence and hardware/capture data require separate review.
