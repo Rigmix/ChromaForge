@@ -14,16 +14,53 @@ use std::time::{Duration, Instant};
 const BUDGET: Duration = Duration::from_secs(3);
 
 // Only compiled private implementations qualify. The issuer must establish
-// durable reservation before returning a peer; Err guarantees no custody or
-// attempted device work. Epoch and tag correlate an already authenticated
-// connection, never constitute authentication themselves.
+// durable reservation before returning a peer; only NeverReserved guarantees
+// no custody or attempted device work. Epoch and tag correlate an already
+// authenticated connection, never constitute authentication themselves.
 trait Issuer {
     fn reserve(
         &mut self,
         alias: &VerifiedAlias,
         cancel: &AtomicBool,
         deadline: Instant,
-    ) -> Result<ReservedPeer, BackendRefusal>;
+    ) -> ReservationOutcome;
+}
+
+// There is deliberately no production issuer yet. A post-reservation launch,
+// cancellation or transport-setup failure is not a pre-reservation refusal.
+// Return custody even when no authenticated transport can be established.
+#[allow(dead_code, reason = "production issuer is deliberately absent")]
+enum ReservationOutcome {
+    NeverReserved(BackendRefusal),
+    Reserved(ReservedPeer),
+    Uncertain(UncertainReservation),
+}
+
+// No device or wire capabilities are exposed by this retained reservation.
+// A future issuer must persist custody independently of this object's lifetime.
+// Only separately verified reconciliation may relinquish custody.
+trait RetainedCustody {
+    fn relinquish_if_independently_reconciled(&mut self) -> bool;
+}
+
+struct UncertainReservation {
+    alias: QualifiedDeviceId,
+    physical: PhysicalKey,
+    custody: Box<dyn RetainedCustody>,
+}
+
+impl BackendSession for UncertainReservation {
+    fn state(&mut self) -> SessionState {
+        SessionState::Quarantined
+    }
+
+    fn apply(&mut self, _: &QualifiedDeviceId, _: Rgb, _: &AtomicBool) -> BackendEvidence {
+        BackendEvidence::NotDispatched(BackendRefusal::ReconciliationRequired)
+    }
+
+    fn relinquish_if_quiescent(&mut self) -> bool {
+        self.custody.relinquish_if_independently_reconciled()
+    }
 }
 
 // All calls must be bounded by the supplied deadline (nonblocking for
@@ -74,7 +111,22 @@ impl BackendProvider for BrokerProvider {
             .issuer
             .as_mut()
             .ok_or(BackendRefusal::AuthorityRequired)?;
-        let reserved = issuer.reserve(binding, cancel, deadline)?;
+        let reserved = match issuer.reserve(binding, cancel, deadline) {
+            ReservationOutcome::NeverReserved(reason) => return Err(reason),
+            ReservationOutcome::Reserved(peer) => peer,
+            ReservationOutcome::Uncertain(reservation) => {
+                // A failed launch or missing authenticated peer supplies no
+                // verified rate bound. Keep custody and block finite handoff
+                // even after an independent reconciliation.
+                return Ok(GrantedSession {
+                    alias: reservation.alias.clone(),
+                    physical: reservation.physical.clone(),
+                    min_interval: Duration::MAX,
+                    acquisition: AcquisitionEvidence::Uncertain,
+                    control: Box::new(reservation),
+                });
+            }
+        };
         let mut session = BrokerSession {
             codec: ClientCodec::new(reserved.epoch).ok(),
             peer: reserved.peer,
