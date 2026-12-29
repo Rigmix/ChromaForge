@@ -49,3 +49,24 @@ must remain user-mediated and preserve this boundary. Exported copies are
 independent of application retention and may contain user-entered names; users
 must choose where to save and how to manage those copies. No secure-erasure or
 third-party artifact claim is made.
+
+## Runtime status and local diagnostic preview
+
+The [runtime diagnostics slice](runtime-diagnostics.md) exposes coarse current-session
+status codes based only on the already-existing simulation discovery, preference
+read/write and explicit saved-profile operation. It adds no monitor or unsolicited
+database query. The user must explicitly generate/regenerate JSON; the renderer
+constructs a fixed schema rather than serializing errors, native responses,
+profile records, device identifiers or colours.
+
+| Data | Purpose | Storage | Retention | User control |
+| --- | --- | --- | --- | --- |
+| Current allowlisted operation status codes; fixed schema/app/configuration version and explicitly generated JSON | Explain current preview availability and permit a minimal redacted user-selected copy. | Window memory only; no diagnostic file, persisted log, background collection, upload or additional native command. | Status replaced by existing operations; snapshot replaced only by Regenerate, cleared or discarded at close. | Generate/preview, select/read-only manual copy, clear. External copies/clipboard/OS artifacts are not erased by Clear. Actual platform selection and clipboard behavior remain unverified. |
+
+The previous table describes the historical mock-only baseline without diagnostic
+export. This later slice offers selectable local JSON, not native file export,
+automatic clipboard access or upload. No network recipient, external processor
+or app-managed backup is introduced. No raw error, user name, device/host/process
+identifier, path, colour, timestamp or history is included. This is source-level
+minimisation, not protection against a compromised renderer/OS account or a
+complete erasure certification.

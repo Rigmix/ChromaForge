@@ -34,3 +34,9 @@ button:disabled { opacity: .6; }
 .profile-mapping { min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; margin-block: .75rem; padding: .75rem; border: 1px solid #6f7776; }
 .profile-editor label { margin-block: .75rem .25rem; }
 .profile-editor form > button { display: block; margin-top: .75rem; }
+.diagnostics { border-top: 1px solid #6f7776; padding-top: 1rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.diagnostics dt { font-weight: 700; }
+.diagnostics dd { margin-inline: 0; margin-bottom: .75rem; }
+.diagnostics button { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
+.diagnostics textarea { font: inherit; box-sizing: border-box; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; resize: vertical; }
+.diagnostic-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: .75rem; }

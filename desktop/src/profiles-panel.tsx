@@ -5,6 +5,7 @@ import {
   profileClient, validName, type Record,
 } from "./profile-ipc";
 import { failureMessage, profileEn as t } from "./profile-messages";
+import { profileFailureHealth, type ProfileHealth } from "./diagnostics";
 import {
   copyAttempt, discardCopyDraft, needsEditorDiscard, needsWriteReview, retainCopyFailure,
   shouldRestoreFocus, type CopyState, type DuplicateAttempt,
@@ -33,7 +34,7 @@ function toEditor(record: Record | null): Editor {
   };
 }
 
-export function ProfilePanel() {
+export function ProfilePanel({ onHealthChange }: { onHealthChange: (health: ProfileHealth) => void }) {
   const [client] = useState(() => profileClient((command, args) => invoke(command, args)));
   const [page, setPage] = useState<Page | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -107,11 +108,14 @@ export function ProfilePanel() {
     const intent = requestFocus(successFocus);
     setBusy(true);
     setStatus(t.pending);
+    onHealthChange("checking");
     try {
       await task();
+      if (live.current) onHealthChange("available");
     } catch (error) {
       if (!live.current) return;
       const code = failureCode(error);
+      onHealthChange(profileFailureHealth(code));
       intent.target = "saved-profile-status";
       setStatus(failureMessage[code]);
       if (write) {
