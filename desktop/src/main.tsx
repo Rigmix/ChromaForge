@@ -4,10 +4,14 @@ import { createRoot } from "react-dom/client";
 import { isColor, readDesiredColor, saveDesiredColor } from "./preferences";
 import { en, preferenceWarning, type PreferenceStorageIssue } from "./messages";
 import { ProfilePanel } from "./profiles-panel";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import {
+  decodeSimulationDiscovery, simulationFailureHealth, type ProfileHealth,
+  type SimulatedDevice, type SimulationHealth, type PreferenceWriteHealth,
+} from "./diagnostics";
 import "./style.css";
 
 type Color = { red: number; green: number; blue: number };
-type Device = { id: string; static_color: boolean };
 type Outcome =
   | { status: "acknowledged"; simulated: Color | null }
   | { status: "unknown" }
@@ -43,16 +47,25 @@ function App() {
     initial.storageUnavailable ? "read" : null,
   );
   const storageWarning = preferenceWarning(storageIssue);
-  const [devices, setDevices] = useState<Device[]>();
-  const [discoveryFailed, setDiscoveryFailed] = useState(false);
+  const [devices, setDevices] = useState<SimulatedDevice[]>();
+  const [simulationHealth, setSimulationHealth] = useState<SimulationHealth>("checking");
+  const [preferenceWrite, setPreferenceWrite] = useState<PreferenceWriteHealth>("not_attempted");
+  const [profileHealth, setProfileHealth] = useState<ProfileHealth>("not_checked");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>(en.neverApplied);
 
   useEffect(() => {
     let live = true;
-    void invoke<Device[]>("discover")
-      .then((found) => { if (live) setDevices(found); })
-      .catch(() => { if (live) setDiscoveryFailed(true); });
+    void invoke<unknown>("discover")
+      .then((response) => {
+        if (!live) return;
+        const found = decodeSimulationDiscovery(response);
+        setDevices(found.devices);
+        setSimulationHealth(found.health);
+      })
+      .catch(error => {
+        if (live) setSimulationHealth(simulationFailureHealth(error));
+      });
     return () => { live = false; };
   }, []);
 
@@ -61,7 +74,9 @@ function App() {
   function chooseColor(color: string) {
     if (!isColor(color)) return;
     setDesired(color);
-    setStorageIssue(saveDesiredColor(color) ? null : "write");
+    const saved = saveDesiredColor(color);
+    setStorageIssue(saved ? null : "write");
+    setPreferenceWrite(saved ? "saved" : "failed");
   }
 
   async function apply() {
@@ -90,7 +105,8 @@ function App() {
       </header>
       <section aria-labelledby="devices">
         <h2 id="devices">{en.devices}</h2>
-        {discoveryFailed ? <p role="status">{en.simulationUnavailable}</p> :
+        {simulationHealth === "unavailable" ? <p role="status">{en.simulationUnavailable}</p> :
+          simulationHealth === "unknown" ? <p role="status">{en.simulationUnknown}</p> :
           devices ? devices.length === 0 ? <p>{en.noDevices}</p> :
             <ul>{devices.map(({ id, static_color }) =>
               <li key={id}>{en.deviceCapability(id, static_color ? en.staticColorSupported : en.staticColorUnsupported)}</li>
@@ -108,7 +124,13 @@ function App() {
         </button>
         <p role="status">{status}</p>
       </section>
-      <ProfilePanel />
+      <ProfilePanel onHealthChange={setProfileHealth} />
+      <DiagnosticsPanel signals={{
+        simulation: simulationHealth,
+        preferenceRead: initial.storageUnavailable ? "unavailable" : "available",
+        preferenceWrite,
+        profile: profileHealth,
+      }} />
     </main>
   );
 }

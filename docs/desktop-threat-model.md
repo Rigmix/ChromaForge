@@ -64,3 +64,24 @@ presence/permission is not inferred. No hardware, external integration,
 network recipient or filesystem permission is introduced. Visible, user-selected
 local input/save controls are planned in #17; the native JSON IPC does not itself
 prove a user file-picker gesture.
+
+## Runtime diagnostic preview boundary
+
+The [bounded runtime diagnostics renderer](runtime-diagnostics.md) derives
+only primitive allowlisted status codes from existing startup simulation
+discovery, local preference operations and explicit profile-command outcomes.
+A malformed discovery reply and unconfirmed native outcomes do not become
+positive hardware or storage evidence. It does not call any additional native
+command, inspect application data outside the existing operations, log,
+monitor, persist or upload information. No IPC manifest, capability, CSP,
+clipboard plugin, filesystem permission or dependency is expanded.
+
+Generating or regenerating the redacted JSON is an explicit user action; the
+encoder reconstructs a fixed schema rather than serializing raw inputs.
+Selection attempts are limited to that read-only text field and do not read or
+write the clipboard programmatically. Actual manual copy and destination
+retention are user/OS controlled. The user can discard the preview from this
+window, not erase external copies. The existing compromised-renderer/OS-account
+assumptions remain: this is not an exfiltration sandbox, authenticated gesture
+proof, or forensic erasure guarantee. Interactive WebView/accessibility and
+future file export/runtime/tray/startup/physical operations remain separate gates.

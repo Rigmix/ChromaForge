@@ -4,6 +4,7 @@ export const en = {
   simulationDescription: "This preview does not discover or control physical devices.",
   devices: "Simulated devices",
   simulationUnavailable: "Simulation unavailable.",
+  simulationUnknown: "Simulation discovery result could not be confirmed.",
   noDevices: "No simulated devices found.",
   discovering: "Discovering simulation…",
   staticColorSupported: "Static colour supported",
