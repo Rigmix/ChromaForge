@@ -21,3 +21,16 @@ button {
 }
 button:disabled { opacity: .6; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.profiles { border-top: 1px solid #6f7776; padding-top: 1rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.profiles button { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: .75rem; min-inline-size: 0; max-inline-size: 100%; }
+.profile-list { padding: 0; list-style: none; }
+.profile-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; margin-block: .75rem; min-inline-size: 0; max-inline-size: 100%; }
+.profile-list li > * { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.profile-editor { border: 1px solid #6f7776; padding: 1rem; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; }
+.profile-editor p, .profile-copy-review p, #saved-profile-status { overflow-wrap: anywhere; max-inline-size: 100%; }
+.profile-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.profiles input:not([type=color]) { font: inherit; min-inline-size: 0; max-inline-size: 100%; padding: .5rem; box-sizing: border-box; }
+.profile-mapping { min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; margin-block: .75rem; padding: .75rem; border: 1px solid #6f7776; }
+.profile-editor label { margin-block: .75rem .25rem; }
+.profile-editor form > button { display: block; margin-top: .75rem; }
