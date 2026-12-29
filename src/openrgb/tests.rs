@@ -560,3 +560,6 @@ fn validates_detection_progress_shape_before_invalidating_inventory() {
         );
     }
 }
+
+// This child module is available only through the test build.
+mod mutation_contract;

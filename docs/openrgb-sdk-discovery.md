@@ -4,7 +4,7 @@ ChromaForge has a Rust adapter for the documented OpenRGB 1.1 SDK v6. It is
 disabled by default and is not reachable through the current mock-only Tauri
 commands. A future native composition must explicitly opt in to a numeric
 IPv4 or IPv6 loopback endpoint. There is no name lookup, remote scanning,
-listener, launcher, installer, driver access, or hardware write path.
+listener, launcher, installer, driver access, or mutation in discovery.
 
 ## Wire contract and scope
 
@@ -32,6 +32,12 @@ listener, launcher, installer, driver access, or hardware write path.
 - This is a separate process protocol integration using the Rust standard
   library. It does not vendor, launch or redistribute OpenRGB or its dependencies.
   The mock protocol tests do not establish live software or hardware compatibility.
+- A separate [synthetic-only operation probe](bounded-lighting-operations.md)
+  tests an SDK packet without a save opcode against in-memory and test-owned
+  socket fixtures. It is excluded from production builds. A separate compiled
+  [control facade](bounded-lighting-operations.md#controlled-openrgb-sdk-operation-compiled-default-deny)
+  requires a sealed verified exclusive-custody authority, has no production
+  issuer, and cannot be armed by opt-in discovery. Desktop IPC is unchanged.
 
 Reference: [OpenRGB 1.1 release](https://openrgb.org/releases.html),
 [release_1.1 SDK specification](https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/release_1.1/Documentation/OpenRGBSDK.md),

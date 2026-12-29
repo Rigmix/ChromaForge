@@ -3,6 +3,7 @@
 //! Initial mock-only lighting use case. No hardware or operating-system I/O.
 
 pub mod discovery;
+pub mod lighting;
 pub mod openrgb;
 pub mod profiles;
 pub mod wallpaper;
@@ -88,7 +89,12 @@ pub struct ApplyResult {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AdapterOutcome {
-    Acknowledged { observation: Observation },
+    Acknowledged {
+        observation: Observation,
+    },
+    /// The adapter confirms submission, but has no acknowledgement or observation.
+    Submitted,
+    /// Whether the command was submitted is not known.
     Uncertain,
     Rejected(ApplyFailure),
 }
@@ -98,13 +104,17 @@ pub trait LightingAdapter {
     fn apply_static_color(&mut self, target: &DeviceId, desired: Rgb) -> AdapterOutcome;
 }
 
+/// Legacy synchronous simulator path. New operation paths should use `lighting::BoundedLighting`
+/// with a single adapter owner.
 pub fn apply_profile(adapter: &mut impl LightingAdapter, profile: &Profile) -> ApplyResult {
     let (acknowledgement, observation) =
         match adapter.apply_static_color(&profile.target, profile.desired) {
             AdapterOutcome::Acknowledged { observation } => {
                 (Acknowledgement::Acknowledged, observation)
             }
-            AdapterOutcome::Uncertain => (Acknowledgement::Unknown, Observation::Unknown),
+            AdapterOutcome::Submitted | AdapterOutcome::Uncertain => {
+                (Acknowledgement::Unknown, Observation::Unknown)
+            }
             AdapterOutcome::Rejected(reason) => {
                 (Acknowledgement::Rejected(reason), Observation::Unknown)
             }
@@ -285,6 +295,25 @@ mod tests {
             },
         );
         assert_eq!(result.acknowledgement, Acknowledgement::Acknowledged);
+        assert_eq!(result.observation, Observation::Unknown);
+    }
+
+    #[test]
+    fn legacy_simulator_result_does_not_turn_submission_into_acknowledgement() {
+        struct SubmissionOnly;
+        impl LightingAdapter for SubmissionOnly {
+            fn apply_static_color(&mut self, _: &DeviceId, _: Rgb) -> AdapterOutcome {
+                AdapterOutcome::Submitted
+            }
+        }
+        let result = apply_profile(
+            &mut SubmissionOnly,
+            &Profile {
+                target: id("known"),
+                desired: RED,
+            },
+        );
+        assert_eq!(result.acknowledgement, Acknowledgement::Unknown);
         assert_eq!(result.observation, Observation::Unknown);
     }
 
