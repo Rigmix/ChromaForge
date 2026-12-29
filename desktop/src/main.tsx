@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isColor, readDesiredColor, saveDesiredColor } from "./preferences";
 import { en, preferenceWarning, type PreferenceStorageIssue } from "./messages";
+import { EffectPreview } from "./EffectPreview";
 import "./style.css";
 
 type Color = { red: number; green: number; blue: number };
@@ -107,6 +108,7 @@ function App() {
         </button>
         <p role="status">{status}</p>
       </section>
+      <EffectPreview />
     </main>
   );
 }

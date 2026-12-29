@@ -1,0 +1,7 @@
+{
+  "identifier": "effect-preview",
+  "description": "Allow only the local main window to compute one desired RGB sample; no device, storage or network access.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-effect-preview-v1"]
+}

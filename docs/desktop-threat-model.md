@@ -64,3 +64,7 @@ presence/permission is not inferred. No hardware, external integration,
 network recipient or filesystem permission is introduced. Visible, user-selected
 local input/save controls are planned in #17; the native JSON IPC does not itself
 prove a user file-picker gesture.
+
+## Local desired-effect preview boundary
+
+The [v1 effect preview](effect-preview.md) is a separate local-main-only IPC capability, restricted to a stateless, bounded single sample from the pure effect evaluator. It takes no device identity, raw user/private data, path, command or application state and cannot apply, persist or schedule anything. Shape and typed domain validation reject invalid fields or oversized arrays after Tauri's initial JSON allocation. The renderer displays desired RGB text and a still swatch only, with no background requests. No user-gesture proof, physical authority, sandbox against compromised OS/account or runtime accessibility claim follows. Real mock-IPC permission, malformed request and unchanged simulated/storage fixtures must pass on the exact candidate before release review.

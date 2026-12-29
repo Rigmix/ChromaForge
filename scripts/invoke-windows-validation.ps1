@@ -148,6 +148,7 @@ try {
     Invoke-Checked $node @('--test', '--test-concurrency=1', 'tests/preferences.test.mjs')
     Invoke-Checked $node @($tsc, '--noEmit')
     Invoke-Checked $node @($vite, 'build')
+    Invoke-Checked $node @('--test', '--test-concurrency=1', 'tests/effect-preview.test.mjs')
 } finally { Pop-Location }
 
 $nativeFlags = $buildFlags + @('--manifest-path', $native)
