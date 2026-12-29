@@ -7,10 +7,12 @@ mod backend;
 mod broker;
 mod identity;
 mod operations;
+mod profile;
 mod state;
 
 pub use backend::{AcquisitionEvidence, BackendEvidence, BackendRefusal, BackendRejection};
 pub use identity::{IdentityError, PhysicalKey, VerifiedAlias};
+pub use profile::{ProfileApplyReport, ProfileTargetResult};
 pub use state::{ConflictKind, IntentSource, ManagerStatus, VerifiedConflictResolution};
 
 use super::MIN_STATIC_INTERVAL;
