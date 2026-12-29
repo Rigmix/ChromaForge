@@ -3,6 +3,7 @@
 //! Initial mock-only lighting use case. No hardware or operating-system I/O.
 
 pub mod discovery;
+pub mod effects;
 pub mod openrgb;
 pub mod profiles;
 pub mod wallpaper;
