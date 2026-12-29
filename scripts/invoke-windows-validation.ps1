@@ -145,7 +145,7 @@ foreach ($manifest in $platforms) {
 
 Push-Location -LiteralPath 'desktop'
 try {
-    Invoke-Checked $node @('--test', '--test-concurrency=1', 'tests/preferences.test.mjs')
+    Invoke-Checked $node @('--test', '--test-concurrency=1', 'tests/preferences.test.mjs','tests/profile-ipc.test.mjs')
     Invoke-Checked $node @($tsc, '--noEmit')
     Invoke-Checked $node @($vite, 'build')
 } finally { Pop-Location }
